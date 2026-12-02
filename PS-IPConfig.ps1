@@ -11,6 +11,10 @@
 .PARAMETER NoClear
     Do not clear the screen between menus. Everything printed stays visible, which helps when troubleshooting.
 
+.PARAMETER Language
+    User interface language, e.g. en-US or sv-SE. If not given, "Language" in Config.json is used,
+    then the Windows display language. Falls back to en-US if no matching language file exists.
+
 .EXAMPLE
     .\PS-IPConfig.ps1
     Starts the menu.
@@ -18,6 +22,10 @@
 .EXAMPLE
     .\PS-IPConfig.ps1 -NoClear
     Starts the menu without clearing the screen between menus.
+
+.EXAMPLE
+    .\PS-IPConfig.ps1 -Language sv-SE
+    Starts the menu in Swedish.
 
 .NOTES
     Requires Windows PowerShell 5.1 or PowerShell 7+ on Windows (modules NetAdapter, NetTCPIP and DnsClient).
@@ -27,7 +35,10 @@
 [CmdletBinding()]
 param(
     # Do not clear the screen between menus (useful when troubleshooting)
-    [switch]$NoClear
+    [switch]$NoClear,
+
+    # User interface language, e.g. en-US or sv-SE (see .PARAMETER Language)
+    [string]$Language
 )
 
 ## Paths
@@ -53,6 +64,52 @@ function Import-UIText {
 
     Import-LocalizedData -BindingVariable Texts -BaseDirectory $BaseDirectory -FileName "PS-IPConfig.psd1" -UICulture $Language -ErrorAction Stop
     return $Texts
+}
+
+# Chooses the user interface language: the first candidate that has a language folder next to the script.
+# A candidate may match another region of the same language (e.g. sv-FI -> sv-SE, en -> en-US).
+# Falls back to en-US if no candidate matches
+function Resolve-UILanguage {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$BaseDirectory,
+
+        # Wanted languages in priority order (empty values are skipped)
+        [Parameter(Mandatory=$true)]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string[]]$Candidates
+    )
+
+    $Available = @(Get-ChildItem -Path $BaseDirectory -Directory |
+        Where-Object { Test-Path (Join-Path $_.FullName "PS-IPConfig.psd1") } |
+        ForEach-Object { $_.Name })
+
+    foreach ($Candidate in $Candidates) {
+        if (-not $Candidate) { continue }
+
+        # Exact match (-eq is case-insensitive)
+        $Match = @($Available | Where-Object { $_ -eq $Candidate })
+        if ($Match.Count -gt 0) { return $Match[0] }
+
+        # Same language, other region
+        $Neutral = ($Candidate -split '-')[0]
+        $Match = @($Available | Where-Object { ($_ -split '-')[0] -eq $Neutral })
+        if ($Match.Count -gt 0) { return $Match[0] }
+    }
+    return "en-US"
+}
+
+# Reads "Language" from Config.json without loading the rest of the configuration
+# (the texts are needed before the configuration is loaded). Returns $null if missing or unreadable
+function Get-ConfigLanguage {
+    if (-not (Test-Path $ConfigFile)) { return $null }
+    try {
+        return (Get-Content $ConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop).Language
+    }
+    catch {
+        return $null
+    }
 }
 
 # Writes the title and description of the current menu
@@ -1830,8 +1887,12 @@ function Start-MainMenu {
 
 ## Main
 
-# User interface texts (see sv-SE\PS-IPConfig.psd1)
-$UIText = Import-UIText -BaseDirectory $ScriptPath -Language "sv-SE"
+# User interface language and texts (see the language folders, e.g. en-US\PS-IPConfig.psd1)
+$UILanguage = Resolve-UILanguage -BaseDirectory $ScriptPath -Candidates @($Language, (Get-ConfigLanguage), $PSUICulture)
+$UIText = Import-UIText -BaseDirectory $ScriptPath -Language $UILanguage
+if ($Language -and ($Language -split '-')[0] -ne ($UILanguage -split '-')[0]) {
+    Write-Warning ($UIText.LanguageNotFound -f $Language, $UILanguage)
+}
 
 # Check that the script runs as administrator
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -1841,6 +1902,7 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
     $PowerShellExe = (Get-Process -Id $PID).Path
     $Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
     if ($NoClear) { $Arguments += " -NoClear" }
+    if ($Language) { $Arguments += " -Language `"$Language`"" }
     try {
         Start-Process $PowerShellExe -Verb RunAs -ArgumentList $Arguments -ErrorAction Stop
     }

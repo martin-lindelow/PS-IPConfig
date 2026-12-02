@@ -174,4 +174,7 @@
     NotAdmin                = 'Detta skript måste köras som administratör! Startar om...'
     AdminRestartFailed      = 'Kunde inte starta som administratör: {0}'
     WindowTitle             = 'PS-IPConfig (Administratör)'
+
+    # Language
+    LanguageNotFound        = "Språket '{0}' finns inte, använder {1}."
 }

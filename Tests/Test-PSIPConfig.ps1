@@ -364,6 +364,33 @@ $Global:ConfigData.History = @([PSCustomObject]@{ Type = "Static"; IPAddress = "
 Run @("1", "N", "Gbg historik", "3") { Add-FavoriteFromHistory }
 Assert "Favorit från historik i grupp" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Gbg historik" -and $f.Group -eq "Kontor Göteborg" -and $f.IPAddress -eq "10.3.0.77" }
 $Global:ConfigData.History = @()
+Write-Output "`n[Språk]"
+$Root = Split-Path $ScriptFile
+$Sv = Import-PowerShellDataFile (Join-Path $Root "sv-SE\PS-IPConfig.psd1")
+$En = Import-PowerShellDataFile (Join-Path $Root "en-US\PS-IPConfig.psd1")
+Assert "Språkfilerna har samma nycklar" { @($Sv.Keys | Where-Object { -not $En.ContainsKey($_) }).Count -eq 0 -and @($En.Keys | Where-Object { -not $Sv.ContainsKey($_) }).Count -eq 0 }
+Assert "Språkfilerna har samma platshållare" {
+    @($Sv.Keys | Where-Object { (([regex]::Matches($Sv[$_], '\{\d+\}') | ForEach-Object Value | Sort-Object -Unique) -join "") -ne (([regex]::Matches($En[$_], '\{\d+\}') | ForEach-Object Value | Sort-Object -Unique) -join "") }).Count -eq 0
+}
+$ScriptText = [IO.File]::ReadAllText($ScriptFile)
+Assert "Alla texter som skriptet använder finns i språkfilen" { @([regex]::Matches($ScriptText, '\$UIText\.(\w+)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not $En.ContainsKey($_) }).Count -eq 0 }
+Assert "Språk: exakt träff" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("sv-SE")) -eq "sv-SE" }
+Assert "Språk: tomma kandidater hoppas över" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("", $null, "sv-SE")) -eq "sv-SE" }
+Assert "Språk: annan region av samma språk" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("sv-FI")) -eq "sv-SE" -and (Resolve-UILanguage -BaseDirectory $Root -Candidates @("en")) -eq "en-US" }
+Assert "Språk: skiftläge spelar ingen roll" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("SV-se")) -eq "sv-SE" }
+Assert "Språk: okänt språk går vidare till nästa kandidat" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("de-DE", "sv-SE")) -eq "sv-SE" }
+Assert "Språk: inget passar ger en-US" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("de-DE", "fr-FR")) -eq "en-US" }
+$Global:ConfigData | Add-Member -NotePropertyName Language -NotePropertyValue "sv-SE" -Force
+Save-ConfigData
+Assert "Language läses från Config.json" { (Get-ConfigLanguage) -eq "sv-SE" }
+$Global:ConfigData.PSObject.Properties.Remove("Language")
+Save-ConfigData
+Assert "Utan Language i Config.json ges null" { $null -eq (Get-ConfigLanguage) }
+$UIText = Import-UIText -BaseDirectory $Root -Language "en-US"
+$EnglishText = (Write-Title "Test" 6>&1 | Out-String)
+Assert "Engelska texter visas" { $EnglishText -match "--- CURRENT IP ---" -and (Format-DHCPText $false) -eq "Static" -and (Get-ColumnLabel "Address") -eq "IP address" }
+Assert "Engelska: Y/N gäller fortfarande" { Run @("y") { Read-YesNo "?" } }
+$UIText = Import-UIText -BaseDirectory $Root -Language "sv-SE"
 Write-Output "`n[Trasig config-fil (barnprocess)]"
 $Bad = Join-Path $TestDir "Bad.json"; Set-Content $Bad -Value "{ inte json"
 $Exe = (Get-Process -Id $PID).Path

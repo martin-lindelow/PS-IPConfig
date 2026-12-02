@@ -15,6 +15,7 @@ The script is made for anyone who changes networks often, for example when conne
 - **Wizard**: if the configuration file is missing, a wizard guides you through creating it on first start.
 - **Validation**: IP addresses, subnet masks and gateway (must be in the same subnet as the IP address) are checked before anything is saved.
 - **Restarts as administrator**: when started without admin rights, the script restarts itself through UAC.
+- **Languages**: English and Swedish. The language follows Windows by default and can be chosen with `-Language` or in `Config.json`.
 
 ## Requirements
 
@@ -46,10 +47,29 @@ Tip: create a shortcut with the target above (including the full path) to start 
 | Parameter | Description |
 |-----------|-------------|
 | `-NoClear` | Does not clear the screen between menus. Everything printed stays visible, which helps when troubleshooting. Kept when the script restarts as administrator. |
+| `-Language` | User interface language, e.g. `en-US` or `sv-SE`. See *Language* below. Kept when the script restarts as administrator. |
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1 -NoClear
 ```
+
+### Language
+
+The user interface is available in English (`en-US`) and Swedish (`sv-SE`). The language is chosen in this order:
+
+1. The `-Language` parameter.
+2. `"Language"` in `Config.json`, e.g. `"Language": "sv-SE"`.
+3. The Windows display language.
+
+A language matches other regions of the same language too (e.g. `sv-FI` uses `sv-SE`). If no language matches, English is used.
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1 -Language sv-SE
+```
+
+Menu letters (`Q`, `M`, `N`, `H`, `A`) and yes/no answers (`Y`/`N`) are the same in all languages.
+
+To add a language, copy `en-US\PS-IPConfig.psd1` to a folder named after the language (e.g. `de-DE\PS-IPConfig.psd1`) and translate the texts. Keep `{0}`, `{1}` ... as they are, they are replaced with values. Save the file as UTF-8 with BOM. The tests check that all language files have the same keys and placeholders.
 
 ### First start
 
@@ -261,6 +281,7 @@ The settings are stored in `Config.json` in the same folder as the script (UTF-8
 
 | Field | Description |
 |-------|-------------|
+| `Language` | Optional. User interface language, e.g. `sv-SE` (see *Language*). |
 | `NetworkAdapters[].Name` | The adapter's name in Windows (as in `Get-NetAdapter`). |
 | `NetworkAdapters[].Alias` | The name shown in the menu. |
 | `FavoriteConfigurations[].Type` | `DHCP` or `Static`. |
