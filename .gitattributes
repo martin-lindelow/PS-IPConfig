@@ -1,2 +1,3 @@
 # cmd.exe needs CRLF line endings in the installer
 *.cmd text eol=crlf
+*.ico binary

@@ -13,6 +13,7 @@ exit /b
 # - PS-IPConfig.ps1 and the English texts from the latest release on GitHub
 # - the other languages you choose, from the main branch (new translations are available without a new release)
 # - a shortcut in the folder, and if you want in the Start menu and on the desktop
+#   (with the PS-IPConfig icon, run as administrator, larger bold font)
 # Config.json (your adapters, favorites and history) is never changed.
 #
 # Keep this file ASCII only and with CRLF line endings: cmd.exe reads the first lines.
@@ -48,6 +49,12 @@ function Get-AvailableLanguages {
 
     $Items = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repository/contents/Languages?ref=$Branch" -UseBasicParsing
     return @($Items | Where-Object { $_.type -eq "dir" } | ForEach-Object { $_.name } | Sort-Object)
+}
+
+# The languages in the Windows language settings (e.g. Swedish when Windows itself is in English).
+# The region format is not used: it does not affect the script's language
+function Get-OtherWindowsLanguages {
+    try { return @(Get-WinUserLanguageList -ErrorAction Stop | ForEach-Object { $_.LanguageTag } | Where-Object { $_ }) } catch { return @() }
 }
 
 # English name of a language code, e.g. sv-SE -> Swedish (Sweden)
@@ -165,17 +172,63 @@ function Save-RemoteFile {
     Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing
 }
 
-# Creates (or updates) a shortcut that starts the script with Windows PowerShell as administrator
+# Console window settings stored in a shortcut (ConsoleDataBlock in the .lnk format, the same settings as
+# the window's Properties dialog). Used by the classic console window, which Windows uses for scripts started
+# as administrator. Colors: the Windows default color scheme (Campbell)
+function New-ConsoleDataBlock {
+    param(
+        [string]$FontName = "Consolas",
+        [int]$FontSize = 20,
+        [switch]$Bold,
+        [int]$Columns = 110,
+        [int]$Rows = 30,
+        [int]$BufferRows = 9001
+    )
+
+    $Stream = New-Object IO.MemoryStream
+    $Writer = New-Object IO.BinaryWriter $Stream
+    $Writer.Write([uint32]0xCC)                     # Block size (204 bytes)
+    $Writer.Write([uint32]2684354562)               # Signature 0xA0000002: console properties (0xA0000002 would be a negative Int32)
+    $Writer.Write([uint16]0x07)                     # Text: gray on black
+    $Writer.Write([uint16]0xF5)                     # Popups: purple on white
+    $Writer.Write([int16]$Columns); $Writer.Write([int16]$BufferRows)   # Screen buffer size
+    $Writer.Write([int16]$Columns); $Writer.Write([int16]$Rows)         # Window size
+    $Writer.Write([int16]0); $Writer.Write([int16]0)                    # Window position (not used, see AutoPosition)
+    $Writer.Write([uint32]0); $Writer.Write([uint32]0)                  # Unused
+    $Writer.Write([uint32]($FontSize -shl 16))      # Font height in pixels (width 0 = automatic)
+    $Writer.Write([uint32]0x36)                     # Font family: modern TrueType
+    $Writer.Write([uint32]$(if ($Bold) { 700 } else { 400 }))
+    $Name = [Text.Encoding]::Unicode.GetBytes($FontName)
+    $Writer.Write($Name); $Writer.Write((New-Object byte[] (64 - $Name.Length)))
+    $Writer.Write([uint32]25)                       # Cursor size (%)
+    $Writer.Write([uint32]0)                        # Full screen
+    $Writer.Write([uint32]1)                        # QuickEdit (select with the mouse)
+    $Writer.Write([uint32]1)                        # Insert mode
+    $Writer.Write([uint32]1)                        # AutoPosition: Windows places the window
+    $Writer.Write([uint32]50); $Writer.Write([uint32]4); $Writer.Write([uint32]0)   # Command history
+    foreach ($Color in 0x0C0C0C, 0xDA3700, 0x0EA113, 0xDD963A, 0x1F0FC5, 0x981788, 0x009CC1, 0xCCCCCC,
+                       0x767676, 0xFF783B, 0x0CC616, 0xD6D661, 0x5648E7, 0x9E00B4, 0xA5F1F9, 0xF2F2F2) {
+        $Writer.Write([uint32]$Color)               # Color table (0x00BBGGRR)
+    }
+    $Writer.Flush()
+    return ,$Stream.ToArray()
+}
+
+# Creates (or replaces) a shortcut that starts the script with Windows PowerShell as administrator,
+# with the PS-IPConfig icon (if given) and a larger bold font
 function New-PSIPConfigShortcut {
     param(
         [Parameter(Mandatory=$true)][string]$Path,
         [Parameter(Mandatory=$true)][string]$ScriptFile,
-        [string]$Language
+        [string]$Language,
+        [string]$IconFile
     )
 
     $Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$ScriptFile`""
     if ($Language) { $Arguments += " -Language $Language" }
 
+    # Start from an empty shortcut, so the console settings below are not added twice
+    if (Test-Path $Path) { Remove-Item $Path -Force }
     $Shell = New-Object -ComObject WScript.Shell
     try {
         $Shortcut = $Shell.CreateShortcut($Path)
@@ -183,16 +236,23 @@ function New-PSIPConfigShortcut {
         $Shortcut.Arguments = $Arguments
         $Shortcut.WorkingDirectory = Split-Path -Parent $ScriptFile
         $Shortcut.Description = "Switch IPv4 settings (DHCP/static IP)"
+        if ($IconFile -and (Test-Path $IconFile)) { $Shortcut.IconLocation = "$IconFile,0" }
         $Shortcut.Save()
     }
     finally {
         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($Shell)
     }
 
-    # Set "Run as administrator" in the shortcut (bit 0x20 at byte 0x15), so the script does not have to restart itself
     $Bytes = [IO.File]::ReadAllBytes($Path)
+    # Set "Run as administrator" (bit 0x20 at byte 0x15), so the script does not have to restart itself
     $Bytes[0x15] = $Bytes[0x15] -bor 0x20
-    [IO.File]::WriteAllBytes($Path, $Bytes)
+    # Add the console settings last among the extra data blocks, before the terminating 4 zero bytes
+    if ([BitConverter]::ToUInt32($Bytes, $Bytes.Length - 4) -ne 0) { throw "Unexpected shortcut format: $Path" }
+    $Block = New-ConsoleDataBlock -Bold
+    $Result = New-Object byte[] ($Bytes.Length + $Block.Length)
+    [Array]::Copy($Bytes, 0, $Result, 0, $Bytes.Length - 4)
+    [Array]::Copy($Block, 0, $Result, $Bytes.Length - 4, $Block.Length)
+    [IO.File]::WriteAllBytes($Path, $Result)
 }
 
 function Install-PSIPConfig {
@@ -203,7 +263,10 @@ function Install-PSIPConfig {
         [string]$LanguageBranch = "main",
         [string]$StartMenuDir = [Environment]::GetFolderPath("Programs"),
         [string]$DesktopDir = [Environment]::GetFolderPath("Desktop"),
-        [string]$WindowsLanguage = $PSUICulture
+        # The Windows display language (the script itself chooses language from it)
+        [string]$WindowsLanguage = $PSUICulture,
+        # The languages in the Windows language settings
+        [AllowEmptyCollection()][string[]]$OtherWindowsLanguages = (Get-OtherWindowsLanguages)
     )
 
     $ErrorActionPreference = "Stop"
@@ -246,18 +309,20 @@ function Install-PSIPConfig {
     $InstalledLanguages = @(Get-ChildItem -Path $LanguageDir -Directory -ErrorAction SilentlyContinue |
         Where-Object { Test-Path (Join-Path $_.FullName "PS-IPConfig.psd1") } | ForEach-Object { $_.Name })
 
-    # The Windows display language
-    $WindowsMatch = Find-Language $Available $WindowsLanguage
-    if (-not $WindowsMatch) {
+    # The user's languages in Windows (the display language, then the language settings),
+    # and the available languages they match. The first one that is not available gets a message
+    $Preferred = @(@($WindowsLanguage) + $OtherWindowsLanguages | Where-Object { $_ } | Select-Object -Unique)
+    $PreferredMatches = @(foreach ($Language in $Preferred) { Find-Language $Available $Language })
+    $Missing = @($Preferred | Where-Object { -not (Find-Language $Available $_) })
+    if ($Missing.Count -gt 0) {
         Write-Host ""
-        Write-Host ("Your Windows display language, {0} ({1}), is not available yet. PS-IPConfig will use English." -f (Get-LanguageName $WindowsLanguage), $WindowsLanguage) -ForegroundColor Yellow
+        Write-Host ("Your Windows language {0} ({1}) is not available yet." -f (Get-LanguageName $Missing[0]), $Missing[0]) -ForegroundColor Yellow
         Write-Host "Read how to add a language: https://github.com/$Repository#adding-a-language"
         Write-Host "Translations are very welcome as pull requests!"
     }
 
-    # Suggest the languages already installed, otherwise the Windows display language
-    $Default = @($Choices | Where-Object { $InstalledLanguages -contains $_ })
-    if ($Default.Count -eq 0 -and $WindowsMatch -and $WindowsMatch -ne "en-US") { $Default = @($WindowsMatch) }
+    # Suggest the user's Windows languages and the languages already installed
+    $Default = @(@($PreferredMatches) + $InstalledLanguages | Where-Object { $Choices -contains $_ } | Select-Object -Unique)
     $Selected = @(Read-LanguageSelection -Choices $Choices -Default $Default)
 
     # Download to a temporary folder first, so that a failed download does not leave a half-updated installation
@@ -272,6 +337,9 @@ function Install-PSIPConfig {
     foreach ($Language in $Selected) {
         $Files["Languages\$Language\PS-IPConfig.psd1"] = "$RawUrl/$LanguageBranch/Languages/$Language/PS-IPConfig.psd1"
     }
+    # The icon is optional: without it the shortcut gets the PowerShell icon
+    $IconName = "PS-IPConfig.ico"
+    $IconUrl = "$RawUrl/$Tag/$IconName"
 
     $Staging = Join-Path ([IO.Path]::GetTempPath()) ("PS-IPConfig-install-" + [guid]::NewGuid())
     try {
@@ -279,6 +347,14 @@ function Install-PSIPConfig {
         foreach ($File in $Files.Keys) {
             Write-Host "Downloading $File"
             Save-RemoteFile -Url $Files[$File] -Path (Join-Path $Staging $File)
+        }
+        Write-Host "Downloading $IconName"
+        try {
+            Save-RemoteFile -Url $IconUrl -Path (Join-Path $Staging $IconName)
+            $Files[$IconName] = $IconUrl
+        }
+        catch {
+            Write-Host "The icon could not be downloaded, the shortcut gets the PowerShell icon." -ForegroundColor Yellow
         }
         foreach ($File in $Files.Keys) {
             $Target = Join-Path $InstallDir $File
@@ -308,17 +384,18 @@ function Install-PSIPConfig {
 
     # Shortcuts: always in the folder. Existing ones in the Start menu and on the desktop are updated, otherwise the user is asked
     Write-Host ""
-    New-PSIPConfigShortcut -Path (Join-Path $InstallDir $ShortcutName) -ScriptFile $ScriptFile -Language $ShortcutLanguage
+    $ShortcutSettings = @{ ScriptFile = $ScriptFile; Language = $ShortcutLanguage; IconFile = (Join-Path $InstallDir $IconName) }
+    New-PSIPConfigShortcut -Path (Join-Path $InstallDir $ShortcutName) @ShortcutSettings
     Write-Host "Shortcut created in $InstallDir"
     foreach ($Place in @(@{ Dir = $StartMenuDir; Name = "the Start menu" }, @{ Dir = $DesktopDir; Name = "the desktop" })) {
         if (-not $Place.Dir) { continue }
         $Path = Join-Path $Place.Dir $ShortcutName
         if (Test-Path $Path) {
-            New-PSIPConfigShortcut -Path $Path -ScriptFile $ScriptFile -Language $ShortcutLanguage
+            New-PSIPConfigShortcut -Path $Path @ShortcutSettings
             Write-Host "Shortcut updated in $($Place.Name)"
         }
         elseif (Read-InstallerYesNo "Create a shortcut in $($Place.Name)?") {
-            New-PSIPConfigShortcut -Path $Path -ScriptFile $ScriptFile -Language $ShortcutLanguage
+            New-PSIPConfigShortcut -Path $Path @ShortcutSettings
         }
     }
 
