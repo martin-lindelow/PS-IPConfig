@@ -12,7 +12,7 @@ function Global:Read-Host { param([Parameter(Position=0)]$Prompt)
     if ($Global:InputQueue.Count -eq 0) { throw "INPUT QUEUE EMPTY at prompt: $Prompt" }
     return [string]$Global:InputQueue.Dequeue()
 }
-function Global:Clear-Host {}
+function Global:Clear-Host { [void]$Global:Calls.Add("Clear-Host") }
 function Global:Start-Sleep { param($Seconds, $Milliseconds) }
 function Global:Out-Host { process {} }
 
@@ -68,7 +68,7 @@ function Global:New-NetIPAddress { [CmdletBinding()] param($InterfaceAlias, $IPA
     if ($DefaultGateway -and $n.Routes.Count -gt 0) { throw "Instance DefaultGateway already exists" }
     [void]$Global:Calls.Add("New-NetIPAddress $InterfaceAlias $IPAddress/$PrefixLength GW=$DefaultGateway")
     foreach ($s in "ActiveStore", "PersistentStore") {
-        [void]$n.Addresses.Add(@{ IP = $IPAddress; Store = $s })
+        [void]$n.Addresses.Add(@{ IP = $IPAddress; Store = $s; Prefix = $PrefixLength })
         if ($DefaultGateway) { [void]$n.Routes.Add(@{ NextHop = $DefaultGateway; Store = $s }) }
     }
 }
@@ -91,8 +91,11 @@ function Get-NetworkInterfaceInfo {
     $Result = @{}
     foreach ($Key in $Global:Net.Keys) {
         $Active = @($Global:Net[$Key].Addresses | Where-Object { $_.Store -eq "ActiveStore" })
+        $Routes = @($Global:Net[$Key].Routes | Where-Object { $_.Store -eq "ActiveStore" })
         $Result[$Key] = [PSCustomObject]@{
             IPAddress = if ($Active.Count) { $Active[0].IP } else { "-" }
+            PrefixLength = if ($Active.Count) { $Active[0].Prefix } else { $null }
+            Gateway = if ($Routes.Count) { $Routes[0].NextHop } else { "-" }
             DHCP = if ($Global:Net[$Key].Dhcp -eq "Enabled") { "Ja" } else { "Nej" }
         }
     }

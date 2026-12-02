@@ -8,7 +8,9 @@ Skriptet passar dig som ofta byter nät, till exempel när du kopplar upp dig mo
 
 - **Favoriter**: spara DHCP- och statiska konfigurationer (IP, subnätmask, gateway, en eller flera DNS-servrar) med eget namn.
 - **Valda nätverkskort med alias**: bara de kort du valt visas, med aktuell IP-adress och DHCP-status.
-- **Historik**: de 5 senast tillämpade statiska inställningarna sparas automatiskt och kan väljas igen eller sparas som favorit.
+- **Manuell IP**: ange en IP-adress direkt utan att först skapa en favorit.
+- **Historik**: de 5 senast tillämpade statiska inställningarna (även manuellt inmatade) sparas automatiskt och kan väljas igen eller sparas som favorit.
+- **Aktuell IP alltid synlig**: överst på varje skärm, och den aktiva konfigurationen markeras i grönt.
 - **Wizard**: saknas konfigurationsfilen guidas du genom att skapa den vid första start.
 - **Validering**: IP-adresser, subnätmasker och gateway (måste ligga i samma subnät som IP-adressen) kontrolleras innan något sparas.
 - **Startar om som administratör**: körs skriptet utan adminrättigheter startar det om sig självt via UAC.
@@ -38,6 +40,16 @@ powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1
 
 Tips: skapa en genväg med målet ovan (inklusive full sökväg) för att starta skriptet med ett dubbelklick.
 
+### Parametrar
+
+| Parameter | Beskrivning |
+|-----------|-------------|
+| `-NoClear` | Rensar inte skärmen mellan menyerna. Allt som skrivits ut ligger kvar, vilket underlättar felsökning. Följer med när skriptet startar om sig som administratör. |
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1 -NoClear
+```
+
 ### Första start
 
 Finns ingen `Config.json` bredvid skriptet startar en wizard:
@@ -45,25 +57,82 @@ Finns ingen `Config.json` bredvid skriptet startar en wizard:
 1. Välj ett eller flera nätverkskort i listan och ge dem ett alias (t.ex. *Kontor* eller *PLC-nät*). Välj `0` när du är klar.
 2. Välj om exempelkonfigurationen *EXEMPEL - Statisk* ska läggas till. *Standard DHCP* läggs alltid till.
 
-### Startsidan
+### Aktuell IP överst
 
-Skriptet startar direkt i listan över dina nätverkskort, med aktuell IP-adress och DHCP-status:
+Överst på alla skärmar, under rubriken *Aktuell IP*, visas de tillagda korten med aktuell IP-adress, typ (DHCP eller statisk) och gateway, så att du alltid ser läget. Kortet du arbetar med är markerat i grönt. Kort som saknas eller är inaktiverade visas som *(finns inte eller är inaktiverat)*.
 
 ```
+--- AKTUELL IP ---
+Kontor  192.168.1.100/24   Statisk  GW 192.168.1.1
+Wi-Fi   192.168.48.20/22   DHCP     GW 192.168.48.1
+```
+
+### Startsidan
+
+Skriptet startar direkt i listan över dina nätverkskort:
+
+```
+--- AKTUELL IP ---
+Kontor  192.168.1.100/24   Statisk  GW 192.168.1.1
+Wi-Fi   192.168.48.20/22   DHCP     GW 192.168.48.1
+
+--- IP-KONFIGURATIONSMENY ---
+
 Välj nätverkskort att konfigurera
 ------------------------------------
-# Alias  Nätverkskort Aktuell IP    DHCP
-- -----  ------------ ----------    ----
-1 Kontor Ethernet     192.168.1.100 Nej
-2 Wi-Fi  Wi-Fi        192.168.48.20 Ja
+# Alias  Nätverkskort
+- -----  ------------
+1 Kontor Ethernet
+2 Wi-Fi  Wi-Fi
 M. Hantera nätverkskort, favoriter och IP-historik
 Q. Avsluta
 ------------------------------------
 ```
 
-- **Siffra**: välj kort, och välj sedan en favorit eller en tidigare statisk IP från historiken. Den tillämpas direkt.
+- **Siffra**: välj kort (se nästa avsnitt).
 - **M**: öppnar hanteringsmenyn.
 - **Q**: avslutar skriptet.
+
+### Välj konfiguration
+
+När du valt ett kort visas favoriterna. Den konfiguration som kortet har just nu visas i grönt:
+
+```
+Välj favorit (grön rad = kortets nuvarande inställning)
+------------------------------------
+# Namn                   Typ     IP-adress        Gateway     DNS
+- ----                   ---     ---------        -------     ---
+1 Standard DHCP          DHCP    -                -           -
+2 EXEMPEL - Statisk      Statisk 192.168.1.100/24 192.168.1.1 8.8.8.8, 1.1.1.1
+3 EXEMPEL - Utan gateway Statisk 192.168.0.10/24  -           -
+N. Ange IP-adress manuellt
+H. Välj från IP-historik (2 poster)
+Q. Tillbaka
+------------------------------------
+```
+
+- **Siffra**: tillämpar favoriten direkt. Kortets nya IP visas efteråt.
+- **N**: ange IP-adress, subnätmask, gateway och DNS för hand (`Q` vid IP-adressen avbryter). Inställningen sparas i historiken.
+- **H**: öppnar IP-historiken (visas bara när historiken har poster, se nedan).
+- **Q**: tillbaka till startsidan.
+
+### IP-historik (H)
+
+Historiken innehåller de senast tillämpade statiska inställningarna, senaste först, även manuellt inmatade. Kolumnen *Favorit* visar om inställningen redan finns som favorit:
+
+```
+Välj tidigare IP-inställning (grön rad = kortets nuvarande inställning)
+------------------------------------
+# Senast använd    IP-adress        Gateway     DNS              Favorit
+- -------------    ---------        -------     ---              -------
+1 2026-12-02 14:10 10.10.0.5/24     -           8.8.8.8
+2 2026-12-01 09:30 192.168.1.100/24 192.168.1.1 8.8.8.8, 1.1.1.1 EXEMPEL - Statisk
+Q. Tillbaka
+------------------------------------
+```
+
+- **Siffra**: tillämpar inställningen. Är den inte redan en favorit får du frågan om du vill spara den som favorit.
+- **Q**: tillbaka till favoritlistan.
 
 ### Hanteringsmenyn (M)
 
@@ -128,7 +197,7 @@ Vill du börja om, ta bort `Config.json` så startar wizarden vid nästa körnin
 | Problem | Lösning |
 |---------|---------|
 | *"...cannot be loaded because running scripts is disabled on this system"* | Starta med `-ExecutionPolicy Bypass` (se Användning) eller kör `Unblock-File` på skriptet. |
-| *"Kortet '...' finns inte eller är inaktiverat och visas inte"* | Kortet är inaktiverat, har bytt namn, tagits bort eller är inte inkopplat (t.ex. en USB-adapter). Aktivera det, eller radera det och lägg till det igen via `M`. |
+| Ett kort visas som *(finns inte eller är inaktiverat)* och går inte att välja | Kortet är inaktiverat, har bytt namn, tagits bort eller är inte inkopplat (t.ex. en USB-adapter). Aktivera det, eller radera det och lägg till det igen via `M`. |
 | *"Fel vid inläsning av konfigurationen"* | `Config.json` innehåller ogiltig JSON. Rätta filen eller ta bort den för att köra wizarden igen. |
 | Tecken som å, ä och ö visas fel | Spara skriptet och `Config.json` som UTF-8 med BOM om du redigerar dem i en annan editor. |
 

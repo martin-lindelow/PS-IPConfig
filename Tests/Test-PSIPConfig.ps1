@@ -104,14 +104,68 @@ $Global:Calls.Clear()
 Run @("1", "2", "", "q") { Start-MainMenu }
 Assert "Upprepad statisk lyckas" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
 Assert "Ingen dubblett i historiken" { @($Global:ConfigData.History).Count -eq 1 }
-Assert "Historik som är favorit visas inte" { @(Get-HistoryDisplayList @($Global:ConfigData.History) @($Global:ConfigData.FavoriteConfigurations)).Count -eq 0 }
+Assert "Historikpost som är favorit visar favoritens namn" { $h = @(Get-HistoryDisplayList @($Global:ConfigData.History) @($Global:ConfigData.FavoriteConfigurations)); $h.Count -eq 1 -and $h[0].Favorit -eq "Kontor Övre" -and $h[0]."Senast använd" }
+
+Write-Output "`n[IP-status och aktiv konfiguration]"
+$Info = (Get-NetworkInterfaceInfo)["Ethernet"]
+$Favs = @($Global:ConfigData.FavoriteConfigurations)
+Assert "Statisk favorit med samma IP är aktiv" { Test-ConfigActive $Favs[1] $Info }
+Assert "DHCP-favorit är inte aktiv på statiskt kort" { -not (Test-ConfigActive $Favs[0] $Info) }
+Assert "Annan statisk IP är inte aktiv" { -not (Test-ConfigActive $Favs[2] $Info) }
+Assert "Saknat kort är aldrig aktivt" { -not (Test-ConfigActive $Favs[1] $null) }
+$StatusText = (Write-IPStatus -HighlightAdapter "Ethernet" 6>&1 | Out-String)
+Assert "Rubrik ovanför statusrad med IP/prefix, typ och gateway" { $StatusText -match "--- AKTUELL IP ---\s+Kabel\s+10\.0\.0\.5/24\s+Statisk\s+GW 10\.0\.0\.1" }
+$StatusText = (Write-IPStatus -HighlightAdapter "Ethernet" -OnlyHighlighted 6>&1 | Out-String)
+Assert "OnlyHighlighted visar rubrik och ett kort" { @($StatusText -split "\r?\n" | Where-Object { $_.Trim() }).Count -eq 2 }
+Assert "Favoritrad visar prefix och DNS" { $d = @(Get-FavoriteDisplayList $Favs)[1]; $d."IP-adress" -eq "10.0.0.5/24" -and $d.DNS -eq "1.1.1.1, 8.8.8.8" }
+Assert "Format-DHCPText" { (Format-DHCPText "Ja") -eq "DHCP" -and (Format-DHCPText "Nej") -eq "Statisk" -and (Format-DHCPText "-") -eq "-" }
+
+Write-Output "`n[Färgmarkering och status över titeln]"
+$Choices = @([PSCustomObject]@{ A = "ett"; IsActive = $false }, [PSCustomObject]@{ A = "två"; IsActive = $true })
+Set-Inputs @("1")
+$Records = @(Read-UserChoice $Choices -DisplayProperties @("A") -HighlightProperty "IsActive" 6>&1 | Where-Object { $_ -is [System.Management.Automation.InformationRecord] })
+Assert "Aktiv rad skrivs i grönt" { @($Records | Where-Object { "$($_.MessageData)" -match "två" })[0].MessageData.ForegroundColor -eq "Green" }
+Assert "Övriga rader har standardfärg" { @($Records | Where-Object { "$($_.MessageData)" -match "ett" })[0].MessageData.ForegroundColor -ne "Green" }
+$Lines = @(Write-Title "Testtitel" 6>&1 | ForEach-Object { "$($_.MessageData)" })
+$StatusLine = [array]::FindIndex([string[]]$Lines, [Predicate[string]]{ $args[0] -match "AKTUELL IP" })
+$TitleLine = [array]::FindIndex([string[]]$Lines, [Predicate[string]]{ $args[0] -match "TESTTITEL" })
+Assert "Aktuell IP visas ovanför titeln" { $StatusLine -ge 0 -and $StatusLine -lt $TitleLine }
+
+Write-Output "`n[Manuell IP]"
+$Global:Calls.Clear()
+# Kort 1, N, IP, mask standard, gateway i fel subnät, rätt gateway, DNS standard, Enter, avsluta (ingen favoritfråga)
+Run @("1", "n", "10.0.0.99", "", "10.0.9.1", "10.0.0.1", "", "", "q") { Start-MainMenu }
+Assert "Manuell IP satt" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.99/24 GW=10.0.0.1" }
+Assert "Manuell IP sparad i historiken" { $Global:ConfigData.History[0].IPAddress -eq "10.0.0.99" }
+Assert "Manuell IP blir inte favorit" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 3 }
+$Global:Calls.Clear()
+Run @("1", "n", "q", "q") { Start-MainMenu }
+Assert "Q vid IP-adress avbryter utan ändring" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
+Run @("2", "Avbruten", "q") { Add-Favorite }
+Assert "Q avbryter ny statisk favorit" { @($Global:ConfigData.FavoriteConfigurations).Name -notcontains "Avbruten" }
+
+Write-Output "`n[-NoClear]"
+$Global:Calls.Clear(); $NoClear = $true
+Write-Title "Test" 6>$null
+Assert "-NoClear: skärmen rensas inte" { $Global:Calls -notcontains "Clear-Host" }
+$NoClear = $false
+Write-Title "Test" 6>$null
+Assert "Utan -NoClear rensas skärmen" { $Global:Calls -contains "Clear-Host" }
 
 Write-Output "`n[Historik]"
 $Global:ConfigData.History = @([PSCustomObject]@{ Type = "Static"; IPAddress = "10.0.0.77"; SubnetMask = "255.255.255.0"; Gateway = "10.0.0.1"; DNSServer = "9.9.9.9"; Adapter = "Ethernet"; Timestamp = "2026-01-01 10:00" }) + @($Global:ConfigData.History)
 # Menyn: 3 favoriter + 1 historikpost (den andra är redan favorit) => val 4
-Run @("1", "4", "J", "Kontor Övre", "Från historik", "", "q") { Start-MainMenu }
+# Kort 1, H, första posten (10.0.0.77), spara som favorit, upptaget namn, nytt namn, Enter, avsluta
+Run @("1", "h", "1", "J", "Kontor Övre", "Från historik", "", "q") { Start-MainMenu }
 Assert "IP från historik satt" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.77/24 GW=10.0.0.1" }
 Assert "Historik sparad som favorit" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Från historik" -and $f.IPAddress -eq "10.0.0.77" }
+$Global:Calls.Clear()
+Run @("1", "h", "q", "q", "q") { Start-MainMenu }
+Assert "Q i historiken går tillbaka till favoritlistan" { -not ($Global:Calls | Where-Object { $_ -like "New-*" }) }
+# Historiken är nu: 10.0.0.77 (favorit), 10.0.0.99 (manuell), 10.0.0.5 (favorit Kontor Övre). Ingen favoritfråga för favoriter
+Run @("1", "h", "3", "", "q") { Start-MainMenu }
+Assert "Historikpost som redan är favorit: ingen favoritfråga" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
+Assert "Tillämpad historikpost flyttas först" { $Global:ConfigData.History[0].IPAddress -eq "10.0.0.5" }
 Assert "Historiken max 5" {
     for ($i = 1; $i -le 7; $i++) { Add-HistoryEntry ([PSCustomObject]@{ Type = "Static"; IPAddress = "10.9.0.$i"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = "" }) 6>$null }
     @($Global:ConfigData.History).Count -eq 5 -and $Global:ConfigData.History[0].IPAddress -eq "10.9.0.7"
@@ -157,8 +211,12 @@ Assert "Saknat kort: tom lista, Q avslutar" { $true }
 New-NetMock "Wi-Fi"
 $SavedFavs = $Global:ConfigData.FavoriteConfigurations
 $Global:ConfigData.FavoriteConfigurations = @()
-Run @("1", "q") { Start-MainMenu }
-Assert "Inga favoriter: tillbaka till startsidan" { -not ($Global:Calls | Where-Object { $_ -like "Set-*" -or $_ -like "New-*" }) }
+Run @("1", "h", "q", "q") { Start-MainMenu }
+Assert "H finns inte när historiken är tom" { -not ($Global:Calls | Where-Object { $_ -like "Set-*" -or $_ -like "New-*" }) }
+Run @("1", "q", "q") { Start-MainMenu }
+Assert "Inga favoriter: tom lista, Q tillbaka" { -not ($Global:Calls | Where-Object { $_ -like "Set-*" -or $_ -like "New-*" }) }
+Run @("1", "n", "172.20.0.5", "", "", "", "", "q") { Start-MainMenu }
+Assert "Manuell IP utan favoriter: satt och i historiken" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 0 -and $Global:ConfigData.History[0].IPAddress -eq "172.20.0.5" -and $Global:Calls -contains "New-NetIPAddress Wi-Fi 172.20.0.5/24 GW=" }
 $Global:ConfigData.FavoriteConfigurations = $SavedFavs
 $Global:ConfigData.NetworkAdapters = @()
 Run @("q") { Start-MainMenu }
@@ -166,20 +224,21 @@ Assert "Inga kort alls: startsidan visas ändå" { $true }
 Write-Output "`n[IP-inläsning via .NET mot riktiga kort (läser bara)]"
 $Real = Get-RealNetworkInterfaceInfo
 Assert "Returnerar hashtabell med kort" { $Real -is [hashtable] -and $Real.Count -gt 0 }
-Assert "Varje kort har IPAddress och DHCP" { @($Real.Values | Where-Object { -not $_.IPAddress -or $_.DHCP -notin "Ja", "Nej", "-" }).Count -eq 0 }
+Assert "Varje kort har IPAddress, Gateway och DHCP" { @($Real.Values | Where-Object { -not $_.IPAddress -or -not $_.Gateway -or $_.DHCP -notin "Ja", "Nej", "-" }).Count -eq 0 }
 # Jämför med de riktiga cmdletarna (barnprocess, eftersom de är mockade här)
 $Exe = (Get-Process -Id $PID).Path
 $CimText = & $Exe -NoProfile -Command {
     foreach ($a in Get-NetAdapter | Where-Object { $_.Status -notin "Not Present", "Disabled" }) {
         $ip = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias $a.Name -ErrorAction SilentlyContinue)
         $if = Get-NetIPInterface -AddressFamily IPv4 -InterfaceAlias $a.Name -ErrorAction SilentlyContinue
+        $gw = @(Get-NetRoute -AddressFamily IPv4 -InterfaceAlias $a.Name -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue)
         $d = if (-not $if) { "-" } elseif ("$($if.Dhcp)" -eq "Enabled") { "Ja" } else { "Nej" }
-        "$($a.Name)|$(if ($ip.Count) { $ip[0].IPAddress } else { '-' })|$d"
+        "$($a.Name)|$(if ($ip.Count) { $ip[0].IPAddress } else { '-' })|$d|$(if ($ip.Count) { $ip[0].PrefixLength } else { '' })|$(if ($gw.Count) { $gw[0].NextHop } else { '-' })"
     }
 }
-$Diff = @($CimText | Where-Object { $p = $_ -split '\|'; $r = $Real[$p[0]]; -not $r -or $r.IPAddress -ne $p[1] -or $r.DHCP -ne $p[2] })
-Assert "Samma resultat som Get-NetIPAddress/Get-NetIPInterface ($(@($CimText).Count) kort)" { @($CimText).Count -gt 0 -and $Diff.Count -eq 0 }
-if ($Diff.Count) { $Diff | ForEach-Object { Write-Output "        skiljer: $_ / .NET: $($Real[($_ -split '\|')[0]].IPAddress) $($Real[($_ -split '\|')[0]].DHCP)" } }
+$Diff = @($CimText | Where-Object { $p = $_ -split '\|'; $r = $Real[$p[0]]; -not $r -or $r.IPAddress -ne $p[1] -or $r.DHCP -ne $p[2] -or "$($r.PrefixLength)" -ne $p[3] -or $r.Gateway -ne $p[4] })
+Assert "Samma IP, prefix, gateway och DHCP som cmdletarna ($(@($CimText).Count) kort)" { @($CimText).Count -gt 0 -and $Diff.Count -eq 0 }
+if ($Diff.Count) { $Diff | ForEach-Object { $r = $Real[($_ -split '\|')[0]]; Write-Output "        skiljer: CIM $_ / .NET: $($r.IPAddress)|$($r.DHCP)|$($r.PrefixLength)|$($r.Gateway)" } }
 $Sw = [Diagnostics.Stopwatch]::StartNew(); $null = Get-RealNetworkInterfaceInfo
 Assert "Inläsning under 500 ms ($($Sw.ElapsedMilliseconds) ms)" { $Sw.ElapsedMilliseconds -lt 500 }
 
