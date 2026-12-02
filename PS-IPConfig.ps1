@@ -92,7 +92,7 @@ function Write-IPStatus {
         [hashtable]$InterfaceInfo
     )
 
-    $Adapters = @($Global:ConfigData.NetworkAdapters | Where-Object { $null -ne $_ })
+    $Adapters = @(Get-ConfigList Adapters)
     if ($OnlyHighlighted) { $Adapters = @($Adapters | Where-Object { $_.Name -eq $HighlightAdapter }) }
     if ($Adapters.Count -eq 0) { return }
 
@@ -256,8 +256,8 @@ function Format-IPList {
         [PSCustomObject]@{
             Nätverkskort = $Adapter
             "Aktuell IP" = if ($Info) { Format-AddressText $Info } else { "-" }
+            Typ = if ($Info) { Format-DHCPText $Info.DHCP } else { "-" }
             Gateway = if ($Info) { $Info.Gateway } else { "-" }
-            DHCP = if ($Info) { $Info.DHCP } else { "-" }
         }
     }
 }
@@ -290,16 +290,6 @@ function Convert-MaskToPrefix {
     if ($Bits -notmatch '^1{1,32}0*$') { return $null }
 
     return ($Bits -replace '0', '').Length
-}
-
-# Funktion för att kontrollera att en sträng är en giltig subnätmask
-function Test-SubnetMask {
-    param(
-        [Parameter(Mandatory=$true, Position=0)]
-        [string]$SubnetMask
-    )
-
-    return ($null -ne (Convert-MaskToPrefix $SubnetMask))
 }
 
 # Funktion som kontrollerar att två adresser ligger i samma subnät (t.ex. IP-adress och gateway)
@@ -426,7 +416,7 @@ function Read-IPv4Input {
             if ($Addresses.Count -gt 0 -and $Invalid.Count -eq 0) { return ($Addresses -join ", ") }
         }
         else {
-            if ($IsMask) { $IsValid = Test-SubnetMask $UserInput } else { $IsValid = Test-IPv4Address $UserInput }
+            if ($IsMask) { $IsValid = $null -ne (Convert-MaskToPrefix $UserInput) } else { $IsValid = Test-IPv4Address $UserInput }
             if ($IsValid) { return $UserInput }
         }
 
@@ -642,7 +632,7 @@ function Select-NewAdapter {
     Write-Host "Läser in IP-adresser..."
     $AdapterList = Format-IPList $AvailableNames
 
-    $Choice = Read-UserChoice $AdapterList -Title $Title -DisplayProperties @("Nätverkskort", "Aktuell IP", "DHCP") -ShowDone $ShowDone -ShowTitles $true -QuitText $QuitText
+    $Choice = Read-UserChoice $AdapterList -Title $Title -DisplayProperties @("Nätverkskort", "Aktuell IP", "Typ", "Gateway") -ShowDone $ShowDone -ShowTitles $true -QuitText $QuitText
 
     # "Q" eller "D" returneras som text
     if ($Choice -is [string]) { return $Choice }
@@ -840,7 +830,7 @@ function Get-AdapterDisplayName {
         [string]$AdapterName
     )
 
-    $Configured = @($Global:ConfigData.NetworkAdapters | Where-Object { $null -ne $_ -and $_.Name -eq $AdapterName })
+    $Configured = @(Get-ConfigList Adapters | Where-Object { $_.Name -eq $AdapterName })
     if ($Configured.Count -gt 0 -and $Configured[0].Alias -ne $AdapterName) { return "$($Configured[0].Alias) ($AdapterName)" }
     return $AdapterName
 }
@@ -865,6 +855,24 @@ function Get-ConfigRowColor {
 }
 
 ## Funktioner för Konfigurationshantering
+
+# Funktion som ger en av listorna i konfigurationen (kort, favoriter eller historik) utan tomma poster
+# Används som @(Get-ConfigList Favorites) så att resultatet alltid är en array
+function Get-ConfigList {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [ValidateSet("Adapters", "Favorites", "History")]
+        [string]$Name
+    )
+
+    $Property = switch ($Name) {
+        "Adapters" { "NetworkAdapters" }
+        "Favorites" { "FavoriteConfigurations" }
+        "History" { "History" }
+    }
+    $Global:ConfigData.$Property | Where-Object { $null -ne $_ }
+}
+
 # Funktion för att ladda data från config
 function Load-ConfigData {
     # Kontrollera om config filen finns
@@ -872,7 +880,8 @@ function Load-ConfigData {
     if (-not (Test-Path $ConfigFile)) {
         Write-Notice "Konfigurationsfilen '$ConfigFile' hittades inte. Startar wizard..." -ForegroundColor Yellow
         $Global:ConfigData = Get-DefaultConfig
-        Save-ConfigData $Global:ConfigData
+        Save-ConfigData
+        Write-Notice "`nKonfigurationen sparades till '$ConfigFile'." -ForegroundColor Green
         return
     }
 
@@ -897,24 +906,14 @@ function Load-ConfigData {
     }
 }
 
-# Funktion för att spara data till config fil
+# Funktion som sparar konfigurationen till Config.json. Visar bara något om det blir fel
+# (åtgärden som ändrade konfigurationen visar själv vad som ändrades)
 function Save-ConfigData {
-    param(
-        [Parameter(Mandatory=$true, Position=0)]
-        [psobject]$Data,
-
-        # Visa ingen bekräftelse (används vid automatisk sparning av historik)
-        [Parameter(Mandatory=$false)]
-        [switch]$Silent
-    )
     try {
-        $Data | ConvertTo-Json -Depth 5 | Set-Content $ConfigFile -Encoding UTF8 -Force
-        if (-not $Silent) {
-            Write-Notice -Notice "`nKonfigurationen sparades till '$ConfigFile'." -ForegroundColor Green
-        }
+        $Global:ConfigData | ConvertTo-Json -Depth 5 | Set-Content $ConfigFile -Encoding UTF8 -Force
     }
     catch {
-        Write-Notice -Notice "`nEtt fel uppstod vid sparande av konfigurationen: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Notice -Notice "`nEtt fel uppstod vid sparande av konfigurationen '$ConfigFile': $($_.Exception.Message)" -ForegroundColor Red -SleepTime 4
     }
 }
 
@@ -937,21 +936,6 @@ function Test-SameStaticConfig {
     return $true
 }
 
-# Funktion som sätter historiken i configobjektet (egenskapen saknas i äldre config-filer)
-function Set-ConfigHistory {
-    param(
-        [Parameter(Mandatory=$true, Position=0)]
-        [AllowEmptyCollection()]
-        [object[]]$History
-    )
-
-    if ($Global:ConfigData.PSObject.Properties.Name -contains "History") {
-        $Global:ConfigData.History = $History
-    } else {
-        $Global:ConfigData | Add-Member -NotePropertyName History -NotePropertyValue $History
-    }
-}
-
 # Funktion som lägger till en post först i historiken och sparar. Samma konfiguration sparas aldrig två gånger
 function Add-HistoryEntry {
     param(
@@ -959,7 +943,7 @@ function Add-HistoryEntry {
         [psobject]$Entry
     )
 
-    $History = @($Global:ConfigData.History | Where-Object { $null -ne $_ })
+    $History = @(Get-ConfigList History)
 
     # Ta bort tidigare identiska poster, den nya läggs först
     $History = @($History | Where-Object { -not (Test-SameStaticConfig $_ $Entry) })
@@ -970,8 +954,8 @@ function Add-HistoryEntry {
         $NewHistory = $NewHistory[0..($MaxHistory - 1)]
     }
 
-    Set-ConfigHistory $NewHistory
-    Save-ConfigData $Global:ConfigData -Silent
+    $Global:ConfigData.History = $NewHistory
+    Save-ConfigData
 }
 
 # Funktion som gör om historiken till objekt för historikmenyn (senaste först)
@@ -1005,7 +989,7 @@ function Get-HistoryDisplayList {
 
 # Funktion som läser ett namn för en ny favorit (får inte finnas sedan tidigare)
 function Read-FavoriteName {
-    $ExistingNames = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ } | ForEach-Object { $_.Name })
+    $ExistingNames = @(Get-ConfigList Favorites | ForEach-Object { $_.Name })
 
     do {
         $Name = Read-RequiredInput "Ange namn för favoriten (t.ex. Kontor Statisk)"
@@ -1021,7 +1005,7 @@ function Read-FavoriteName {
 # Funktion som låter användaren välja grupp för en ny favorit: ingen grupp, en befintlig eller en ny (N)
 # Returnerar gruppnamnet, "" för ingen grupp eller $null om användaren avbryter (Q)
 function Read-FavoriteGroup {
-    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
+    $Favorites = @(Get-ConfigList Favorites)
     $Groups = @(Get-FavoriteGroupNames $Favorites)
 
     $Options = @([PSCustomObject]@{ Grupp = "Ingen grupp"; Value = "" })
@@ -1041,12 +1025,37 @@ function Read-FavoriteGroup {
     return $NewGroup
 }
 
-# Funktion som skriver ut att en favorit lagts till, med grupp om den har en
-function Write-FavoriteAdded {
-    param([string]$Name, [string]$Group)
+# Funktion som frågar efter namn och grupp och sparar en ny favorit
+# $Config är en DHCP-konfiguration (Type) eller en statisk (Type, IPAddress, SubnetMask, Gateway, DNSServer)
+function Save-NewFavorite {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Config
+    )
+
+    $Name = Read-FavoriteName
+    $Group = Read-FavoriteGroup
+    if ($null -eq $Group) {
+        Write-Notice "Favoriten sparades inte." -ForegroundColor Yellow
+        return
+    }
+
+    # Group läggs bara till om favoriten har en grupp, direkt efter Name i Config.json
+    $NewFavorite = [ordered]@{ Name = $Name }
+    if ($Group) { $NewFavorite.Group = $Group }
+    $NewFavorite.Type = $Config.Type
+    if ($Config.Type -eq "Static") {
+        foreach ($Property in @("IPAddress", "SubnetMask", "Gateway", "DNSServer")) {
+            $NewFavorite[$Property] = "$($Config.$Property)"
+        }
+    }
+
+    $Global:ConfigData.FavoriteConfigurations = @(Get-ConfigList Favorites) + [PSCustomObject]$NewFavorite
+    Save-ConfigData
+
     $Text = "`nFavoriten '$Name' lades till"
     if ($Group) { $Text += " i gruppen '$Group'" }
-    Write-Host "$Text." -ForegroundColor Green
+    Write-Notice "$Text." -ForegroundColor Green
 }
 
 # Funktion som visar historiken som en lista och låter användaren välja en post
@@ -1109,33 +1118,15 @@ function Save-HistoryAsFavorite {
         $Entry = $Edited
     }
 
-    $Name = Read-FavoriteName
-    $Group = Read-FavoriteGroup
-    if ($null -eq $Group) {
-        Write-Notice "Favoriten sparades inte." -ForegroundColor Yellow
-        return
-    }
-
-    $NewFavorite = [ordered]@{ Name = $Name }
-    if ($Group) { $NewFavorite.Group = $Group }
-    $NewFavorite.Type = "Static"
-    $NewFavorite.IPAddress = $Entry.IPAddress
-    $NewFavorite.SubnetMask = $Entry.SubnetMask
-    $NewFavorite.Gateway = $Entry.Gateway
-    $NewFavorite.DNSServer = $Entry.DNSServer
-
-    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
-    $Global:ConfigData.FavoriteConfigurations = $Favorites + [PSCustomObject]$NewFavorite
-    Write-FavoriteAdded $Name $Group
-    Save-ConfigData $Global:ConfigData
+    Save-NewFavorite $Entry
 }
 
 # Hanteringsmenyn: välj en post i historiken och spara den som favorit
 function Add-FavoriteFromHistory {
     Write-Title "Spara favorit från IP-historik"
 
-    $History = @($Global:ConfigData.History | Where-Object { $null -ne $_ })
-    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
+    $History = @(Get-ConfigList History)
+    $Favorites = @(Get-ConfigList Favorites)
 
     if ($History.Count -eq 0) {
         Write-Notice "Historiken är tom." -ForegroundColor Yellow
@@ -1160,8 +1151,8 @@ function Remove-HistoryEntry {
     do {
         Write-Title "Radera från IP-historik"
 
-        $History = @($Global:ConfigData.History | Where-Object { $null -ne $_ })
-        $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
+        $History = @(Get-ConfigList History)
+        $Favorites = @(Get-ConfigList Favorites)
 
         if ($History.Count -eq 0) {
             Write-Notice "Historiken är tom." -ForegroundColor Yellow
@@ -1173,9 +1164,9 @@ function Remove-HistoryEntry {
 
         if ($Choice -is [string]) {
             if ($Choice -eq "A" -and (Read-YesNo "Vill du radera hela historiken ($($History.Count) poster)?")) {
-                Set-ConfigHistory @()
-                Write-Host "Historiken rensades." -ForegroundColor Green
-                Save-ConfigData $Global:ConfigData
+                $Global:ConfigData.History = @()
+                Save-ConfigData
+                Write-Notice "Historiken rensades." -ForegroundColor Green
                 return
             }
             # Q (eller Nej till att radera allt)
@@ -1184,9 +1175,9 @@ function Remove-HistoryEntry {
         else {
             # En post: raderas direkt (favoriter påverkas inte), listan visas igen
             $Removed = $History[$Choice.Index]
-            Set-ConfigHistory @(Remove-ArrayItemAt $History $Choice.Index)
-            Write-Host "Posten $($Removed.IPAddress) ($($Removed.Timestamp)) raderades från historiken." -ForegroundColor Green
-            Save-ConfigData $Global:ConfigData
+            $Global:ConfigData.History = @(Remove-ArrayItemAt $History $Choice.Index)
+            Save-ConfigData
+            Write-Notice "Posten $($Removed.IPAddress) ($($Removed.Timestamp)) raderades från historiken." -ForegroundColor Green
         }
     } while ($true)
 }
@@ -1276,7 +1267,7 @@ function Add-Adapter {
     Write-Title "Lägg till nätverkskort" "Välj vilka nätverkskort som ska visas i listan på startsidan."
 
     # Läs in aktuella kort (filtrera bort $null ifall egenskapen saknas i filen)
-    $CurrentAdapters = @($Global:ConfigData.NetworkAdapters | Where-Object { $null -ne $_ })
+    $CurrentAdapters = @(Get-ConfigList Adapters)
 
     $NewAdapter = Select-NewAdapter -ExcludeNames $CurrentAdapters.Name -QuitText "Tillbaka"
 
@@ -1289,14 +1280,14 @@ function Add-Adapter {
     if ($NewAdapter -is [string]) { return }
 
     $Global:ConfigData.NetworkAdapters = $CurrentAdapters + $NewAdapter
-    Write-Host "Kortet '$($NewAdapter.Name)' lades till med alias '$($NewAdapter.Alias)'." -ForegroundColor Green
-    Save-ConfigData $Global:ConfigData
+    Save-ConfigData
+    Write-Notice "Kortet '$($NewAdapter.Name)' lades till med alias '$($NewAdapter.Alias)'." -ForegroundColor Green
 }
 
 function Remove-Adapter {
     Write-Title "Radera nätverkskort"
 
-    $CurrentAdapters = @($Global:ConfigData.NetworkAdapters | Where-Object { $null -ne $_ })
+    $CurrentAdapters = @(Get-ConfigList Adapters)
 
     if ($CurrentAdapters.Count -eq 0) {
         Write-Notice "Inga kort är konfigurerade att radera." -ForegroundColor Red
@@ -1320,8 +1311,8 @@ function Remove-Adapter {
     # Kortet tas bara bort ur listan, inställningarna på kortet ändras inte
     $RemovedName = $CurrentAdapters[$RemoveChoice.Index].Name
     $Global:ConfigData.NetworkAdapters = @(Remove-ArrayItemAt $CurrentAdapters $RemoveChoice.Index)
-    Write-Host "Kortet '$RemovedName' raderades från listan." -ForegroundColor Green
-    Save-ConfigData $Global:ConfigData
+    Save-ConfigData
+    Write-Notice "Kortet '$RemovedName' raderades från listan." -ForegroundColor Green
 }
 
 function Add-Favorite {
@@ -1336,37 +1327,18 @@ function Add-Favorite {
     # "Q" returneras som text
     if ($TypeChoice -is [string]) { return }
 
-    # Läs in befintliga favoriter
-    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
-
-    # Namnet får inte finnas sedan tidigare
-    $Name = Read-FavoriteName
-    $Group = Read-FavoriteGroup
-    if ($null -eq $Group) {
-        Write-Notice "Favoriten lades inte till." -ForegroundColor Yellow
-        return
-    }
-
-    $NewConfig = [ordered]@{ Name = $Name }
-    if ($Group) { $NewConfig.Group = $Group }
-    $NewConfig.Type = $TypeChoice.Type
-
+    # Statisk: IP-inställningarna först (Q vid IP-adressen avbryter), sedan namn och grupp
     if ($TypeChoice.Type -eq "Static") {
-        $StaticConfig = Read-StaticConfig
-        if (-not $StaticConfig) {
+        $Config = Read-StaticConfig
+        if (-not $Config) {
             Write-Notice "Favoriten lades inte till." -ForegroundColor Yellow
             return
         }
-        $NewConfig.IPAddress = $StaticConfig.IPAddress
-        $NewConfig.SubnetMask = $StaticConfig.SubnetMask
-        $NewConfig.Gateway = $StaticConfig.Gateway
-        $NewConfig.DNSServer = $StaticConfig.DNSServer
+    } else {
+        $Config = [PSCustomObject]@{ Type = "DHCP" }
     }
 
-    # Lägg till i konfigurationen och spara
-    $Global:ConfigData.FavoriteConfigurations = $Favorites + [PSCustomObject]$NewConfig
-    Write-FavoriteAdded $Name $Group
-    Save-ConfigData $Global:ConfigData
+    Save-NewFavorite $Config
 }
 
 # Funktion som läser in en statisk IP-konfiguration (IP, mask, gateway och DNS) med validering
@@ -1420,7 +1392,7 @@ function Read-StaticConfig {
 function Remove-Favorite {
     Write-Title "Radera favorit"
 
-    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
+    $Favorites = @(Get-ConfigList Favorites)
 
     if ($Favorites.Count -eq 0) {
         Write-Notice "Inga favoriter finns att radera." -ForegroundColor Red
@@ -1443,8 +1415,8 @@ function Remove-Favorite {
     # Uppdatera konfigurationen med den nya listan
     $Global:ConfigData.FavoriteConfigurations = @(Remove-ArrayItemAt $Favorites $RemoveChoice.Index)
 
-    Write-Host "Favoriten '$RemovedName' raderades." -ForegroundColor Green
-    Save-ConfigData $Global:ConfigData
+    Save-ConfigData
+    Write-Notice "Favoriten '$RemovedName' raderades." -ForegroundColor Green
 }
 
 # Hanteringsmenyn (nås med M från startsidan)
@@ -1462,9 +1434,9 @@ function Manage-Configuration {
         Write-Title "Hantera nätverkskort och favoriter"
 
         # Kort översikt (korten med aktuell IP visas redan av Write-Title)
-        $AdapterCount = @($Global:ConfigData.NetworkAdapters | Where-Object { $null -ne $_ }).Count
-        $FavoriteCount = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ }).Count
-        $HistoryCount = @($Global:ConfigData.History | Where-Object { $null -ne $_ }).Count
+        $AdapterCount = @(Get-ConfigList Adapters).Count
+        $FavoriteCount = @(Get-ConfigList Favorites).Count
+        $HistoryCount = @(Get-ConfigList History).Count
 
         Write-Host "`nNätverkskort: $AdapterCount   Favoriter: $FavoriteCount   IP-historik: $HistoryCount poster" -ForegroundColor Cyan
 
@@ -1497,7 +1469,7 @@ function Select-ConfiguredAdapter {
     # Aktuell IP för alla kort visas överst av Write-Title (kort som saknas eller är inaktiverade markeras där)
     Write-Title $Title -TitleColor "Cyan"
 
-    $ConfiguredAdapters = @($Global:ConfigData.NetworkAdapters | Where-Object { $null -ne $_ })
+    $ConfiguredAdapters = @(Get-ConfigList Adapters)
 
     # Hitta vilka konfigurerade kort som finns och är aktiverade (snabbt, se Get-NetworkInterfaceInfo)
     $InterfaceInfo = Get-NetworkInterfaceInfo
@@ -1533,8 +1505,8 @@ function Apply-Configuration {
         [psobject]$SelectedAdapter
     )
 
-    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
-    $History = @($Global:ConfigData.History | Where-Object { $null -ne $_ })
+    $Favorites = @(Get-ConfigList Favorites)
+    $History = @(Get-ConfigList History)
 
     # Egen skärm för kortet, med kortets aktuella IP markerad i statusen
     $Title = "Konfigurera $($SelectedAdapter.Alias)"
@@ -1629,11 +1601,12 @@ function Apply-Configuration {
     # 3. Tillämpa konfiguration (använder det tekniska namnet, inte aliaset)
     Write-Host "`nTillämpar: $ConfigName på $($SelectedAdapter.Alias)..." -ForegroundColor Yellow
 
-    $Applied = $false
+    $Failed = $false
+    $ResultText = ""
     try {
         if ($SelectedConfig.Type -eq "DHCP") {
             Set-DHCP -AdapterName $SelectedAdapter.Name
-            Write-Host "`nInställningarna har tillämpats. IP-adress erhålls via DHCP." -ForegroundColor Green
+            $ResultText = "Inställningarna har tillämpats. IP-adress erhålls via DHCP."
         }
         elseif ($SelectedConfig.Type -eq "Static") {
             # Splatting används för att slippa radfortsättning med backtick
@@ -1645,9 +1618,7 @@ function Apply-Configuration {
                 DNSServer = $SelectedConfig.DNSServer
             }
             Set-StaticIP @StaticParams
-            $Applied = $true
-
-            Write-Host "`nInställningarna har tillämpats. Kortet har nu statisk IP." -ForegroundColor Green
+            $ResultText = "Inställningarna har tillämpats. Kortet har nu statisk IP."
 
             # Spara det som just satts i historiken (en redan sparad identisk post flyttas först)
             Add-HistoryEntry ([PSCustomObject]@{
@@ -1662,11 +1633,13 @@ function Apply-Configuration {
         }
         else {
             Write-Host "`nOkänd konfigurationstyp: '$($SelectedConfig.Type)'." -ForegroundColor Red
+            $Failed = $true
         }
     }
     catch {
         Write-Host "`nEtt fel inträffade vid tillämpning av inställningarna:" -ForegroundColor Red
         Write-Host $_.Exception.Message -ForegroundColor Red
+        $Failed = $true
     }
 
     # Visa kortets inställning efter ändringen (även vid fel, så att man ser läget)
@@ -1677,14 +1650,19 @@ function Apply-Configuration {
 
     # Erbjud att spara en IP från historiken som favorit så att den finns kvar permanent
     # (en manuellt inmatad IP hamnar i historiken och kan sparas därifrån senare)
-    if ($Applied -and $FromHistory -and $SaveableHistory) {
+    if (-not $Failed -and $FromHistory -and $SaveableHistory) {
         if (Read-YesNo "`nVill du spara inställningen som favorit?") {
             Save-HistoryAsFavorite $SelectedConfig
         }
     }
 
-    # Pausa så att resultatet hinner läsas innan menyn ritas om
-    Wait-Enter
+    # Vid fel väntar skriptet på Enter så att felet hinner läsas. Annars en kort paus innan startsidan
+    # visas (där syns kortets nya IP under Aktuell IP)
+    if ($Failed) {
+        Wait-Enter
+    } else {
+        Write-Notice "`n$ResultText" -ForegroundColor Green -SleepTime 2
+    }
 }
 
 # Funktion som tar bort IPv4-adresser och default gateway från ett nätverkskort

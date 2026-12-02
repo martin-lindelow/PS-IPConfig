@@ -8,7 +8,7 @@ Skriptet passar dig som ofta byter nät, till exempel när du kopplar upp dig mo
 
 - **Favoriter**: spara DHCP- och statiska konfigurationer (IP, subnätmask, gateway, en eller flera DNS-servrar) med eget namn.
 - **Grupper**: samla favoriter i egna undermenyer, t.ex. en per kontor eller kund.
-- **Valda nätverkskort med alias**: bara de kort du valt visas, med aktuell IP-adress och DHCP-status.
+- **Valda nätverkskort med alias**: bara de kort du valt visas, med aktuell IP-adress, typ (DHCP eller statisk) och gateway.
 - **Manuell IP**: ange en IP-adress direkt utan att först skapa en favorit.
 - **Historik**: de 5 senast tillämpade statiska inställningarna (även manuellt inmatade) sparas automatiskt och kan väljas igen eller sparas som favorit.
 - **Aktuell IP alltid synlig**: överst på varje skärm. Den aktiva konfigurationen markeras i grönt, och adresser som redan används av ett annat kort i rött.
@@ -116,7 +116,7 @@ Q. Tillbaka
 ------------------------------------
 ```
 
-- **Siffra**: tillämpar favoriten direkt. Kortets nya IP visas efteråt.
+- **Siffra**: tillämpar favoriten direkt. Kortets nya IP visas en kort stund, sedan går skriptet tillbaka till startsidan. Blir det fel väntar skriptet på Enter så att du hinner läsa felet.
 - **Grupp** (rad som slutar med `>`): öppnar gruppens favoriter, se *Grupper* nedan.
 - **N**: ange IP-adress, subnätmask, gateway och DNS för hand (`Q` vid IP-adressen avbryter). Inställningen sparas i historiken.
 - **H**: öppnar IP-historiken (visas bara när historiken har poster, se nedan).
@@ -186,7 +186,7 @@ Q. Tillbaka
 |-----|-------------|
 | 1. Lägg till nätverkskort | Välj ett kort på datorn och ge det ett alias. Kortet visas sedan på startsidan. |
 | 2. Radera nätverkskort | Tar bort kortet från listan. Kortets IP-inställningar ändras inte. |
-| 3. Lägg till favorit | Ny DHCP- eller statisk konfiguration, med valfri grupp. |
+| 3. Lägg till favorit | Ny DHCP- eller statisk konfiguration. För statisk anger du först IP-inställningarna, sedan namn och grupp. |
 | 4. Spara favorit från IP-historik | Välj en post i historiken, ändra den om du vill, ge den ett namn och välj grupp (se *Spara som favorit* nedan). Poster som redan är favoriter sparas inte igen. |
 | 5. Radera favorit | Tar bort en sparad favorit (efter bekräftelse). Alla favoriter visas i en lista, med kolumnen *Grupp* om grupper används. |
 | 6. Radera från IP-historik | Visar historiken. Välj en post för att radera den, eller `A` för att radera hela historiken (efter bekräftelse). |

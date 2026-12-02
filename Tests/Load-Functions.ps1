@@ -10,7 +10,10 @@ $Global:Net = @{}   # Alias -> @{ Dhcp; Addresses (list of @{IP;Store}); Routes 
 function Global:Set-Inputs { param([string[]]$Values) $Global:InputQueue.Clear(); foreach ($v in $Values) { $Global:InputQueue.Enqueue($v) } }
 function Global:Read-Host { param([Parameter(Position=0)]$Prompt)
     if ($Global:InputQueue.Count -eq 0) { throw "INPUT QUEUE EMPTY at prompt: $Prompt" }
-    return [string]$Global:InputQueue.Dequeue()
+    $Value = [string]$Global:InputQueue.Dequeue()
+    # Ett tomt svar i en meny är alltid ett misstag i testet (t.ex. ett Enter som inte längre efterfrågas)
+    if ($Value -eq "" -and "$Prompt" -like "Ange ditt val*") { throw "EMPTY MENU CHOICE at prompt: $Prompt" }
+    return $Value
 }
 function Global:Clear-Host { [void]$Global:Calls.Add("Clear-Host") }
 function Global:Start-Sleep { param($Seconds, $Milliseconds) }
