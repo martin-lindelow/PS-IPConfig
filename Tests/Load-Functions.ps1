@@ -94,6 +94,7 @@ function Get-NetworkInterfaceInfo {
         $Routes = @($Global:Net[$Key].Routes | Where-Object { $_.Store -eq "ActiveStore" })
         $Result[$Key] = [PSCustomObject]@{
             IPAddress = if ($Active.Count) { $Active[0].IP } else { "-" }
+            Addresses = @($Active | ForEach-Object { $_.IP })
             PrefixLength = if ($Active.Count) { $Active[0].Prefix } else { $null }
             Gateway = if ($Routes.Count) { $Routes[0].NextHop } else { "-" }
             DHCP = if ($Global:Net[$Key].Dhcp -eq "Enabled") { "Ja" } else { "Nej" }

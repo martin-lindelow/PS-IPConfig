@@ -178,7 +178,8 @@ function Get-SystemAdapters {
 }
 
 # Funktion som hämtar IPv4-adress och DHCP-status för alla nätverkskort som är aktiverade (även frånkopplade)
-# Returnerar en hashtabell: kortets namn -> objekt med IPAddress, PrefixLength, Gateway och DHCP ("Ja"/"Nej"/"-")
+# Returnerar en hashtabell: kortets namn -> objekt med IPAddress (första), Addresses (alla IPv4), PrefixLength,
+# Gateway och DHCP ("Ja"/"Nej"/"-")
 # .NET används i stället för Get-NetIPAddress/Get-NetIPInterface eftersom det tar ca 20 ms, jämfört med
 # 1-2 sekunder första gången (modulerna NetAdapter/NetTCPIP behöver inte laddas för att visa menyn)
 function Get-NetworkInterfaceInfo {
@@ -186,6 +187,7 @@ function Get-NetworkInterfaceInfo {
 
     foreach ($Interface in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
         $CurrentIP = "-"
+        $AllAddresses = @()
         $PrefixLength = $null
         $Gateway = "-"
         $DHCPStatus = "-"
@@ -196,6 +198,7 @@ function Get-NetworkInterfaceInfo {
 
             # Första IPv4-adressen (kortet kan sakna adress)
             $IPv4Addresses = @($Properties.UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq $IPv4Family })
+            $AllAddresses = @($IPv4Addresses | ForEach-Object { $_.Address.ToString() })
             if ($IPv4Addresses.Count -gt 0) {
                 $CurrentIP = $IPv4Addresses[0].Address.ToString()
                 if ($IPv4Addresses[0].IPv4Mask) {
@@ -222,6 +225,7 @@ function Get-NetworkInterfaceInfo {
 
         $Result[$Interface.Name] = [PSCustomObject]@{
             IPAddress = $CurrentIP
+            Addresses = $AllAddresses
             PrefixLength = $PrefixLength
             Gateway = $Gateway
             DHCP = $DHCPStatus
@@ -393,19 +397,25 @@ function Read-IPv4Input {
 
         # Får användaren avbryta med Q? Då returneras en tom sträng
         [Parameter(Mandatory=$false)]
-        [switch]$AllowCancel
+        [switch]$AllowCancel,
+
+        # Får fältet tömmas med "-"? (används när det finns ett standardvärde som man vill ta bort)
+        [Parameter(Mandatory=$false)]
+        [switch]$AllowClear
     )
 
     $FullPrompt = $Prompt
     if ($AllowList) { $FullPrompt += ", flera separeras med kommatecken" }
     if ($DefaultValue) { $FullPrompt += " (Standardvärde: '$DefaultValue')" }
     elseif ($Optional) { $FullPrompt += " (lämna tomt för att hoppa över)" }
+    if ($AllowClear) { $FullPrompt += " ('-' = ingen)" }
     if ($AllowCancel) { $FullPrompt += " (Q för att avbryta)" }
 
     while ($true) {
         $UserInput = (Read-Host $FullPrompt).Trim()
 
         if ($AllowCancel -and $UserInput -eq "Q") { return "" }
+        if ($AllowClear -and $UserInput -eq "-") { return "" }
         if (-not $UserInput -and $DefaultValue) { $UserInput = $DefaultValue }
         if (-not $UserInput -and $Optional) { return "" }
 
@@ -473,12 +483,9 @@ function Read-UserChoice {
         [Parameter(Mandatory=$false)]
         [System.Collections.IDictionary]$ExtraOptions = @{},
 
-        # Egenskap i Choices-objekten som, om den är sann, gör att raden skrivs i $HighlightColor
+        # Egenskap i Choices-objekten med färgen raden ska skrivas i (t.ex. "Green"), tom = standardfärg
         [Parameter(Mandatory=$false)]
-        [string]$HighlightProperty,
-
-        [Parameter(Mandatory=$false)]
-        [string]$HighlightColor = "Green"
+        [string]$ColorProperty
     )
 
     # Initiera variablerna
@@ -552,8 +559,8 @@ function Read-UserChoice {
         }
         for ($Line = 2; $Line -lt $TableLines.Count; $Line++) {
             $RowObject = @($OptionList)[$Line - 2].OriginalObject
-            if ($HighlightProperty -and $RowObject -isnot [string] -and $RowObject.$HighlightProperty) {
-                Write-Host $TableLines[$Line] -ForegroundColor $HighlightColor
+            if ($ColorProperty -and $RowObject -isnot [string] -and $RowObject.$ColorProperty) {
+                Write-Host $TableLines[$Line] -ForegroundColor $RowObject.$ColorProperty
             } else {
                 Write-Host $TableLines[$Line]
             }
@@ -726,6 +733,62 @@ function Test-ConfigActive {
     return ($Info.DHCP -eq "Nej" -and $Info.IPAddress -eq $Config.IPAddress)
 }
 
+# Funktion som kontrollerar om en IP-adress redan används av ett annat kort än $AdapterName
+# Returnerar det andra kortets namn, eller $null om adressen är ledig
+function Get-IPConflictAdapter {
+    param(
+        [Parameter(Mandatory=$false, Position=0)]
+        [string]$IPAddress,
+
+        # Information från Get-NetworkInterfaceInfo
+        [Parameter(Mandatory=$true, Position=1)]
+        [hashtable]$InterfaceInfo,
+
+        # Kortet som ska konfigureras (räknas inte som konflikt)
+        [Parameter(Mandatory=$true, Position=2)]
+        [string]$AdapterName
+    )
+
+    if (-not $IPAddress) { return $null }
+
+    foreach ($Name in $InterfaceInfo.Keys) {
+        if ($Name -eq $AdapterName) { continue }
+        if ($IPAddress -in @($InterfaceInfo[$Name].Addresses)) { return $Name }
+    }
+    return $null
+}
+
+# Funktion som ger kortets namn med alias om kortet finns i konfigurationen, t.ex. "Kontor (Ethernet)"
+function Get-AdapterDisplayName {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [string]$AdapterName
+    )
+
+    $Configured = @($Global:ConfigData.NetworkAdapters | Where-Object { $null -ne $_ -and $_.Name -eq $AdapterName })
+    if ($Configured.Count -gt 0 -and $Configured[0].Alias -ne $AdapterName) { return "$($Configured[0].Alias) ($AdapterName)" }
+    return $AdapterName
+}
+
+# Funktion som ger färgen för en favorit/historikpost i listan för ett kort:
+# Röd = IP-adressen används redan av ett annat kort, Grön = kortets nuvarande inställning, "" = ingen färg
+function Get-ConfigRowColor {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Config,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [hashtable]$InterfaceInfo,
+
+        [Parameter(Mandatory=$true, Position=2)]
+        [string]$AdapterName
+    )
+
+    if ($Config.Type -eq "Static" -and (Get-IPConflictAdapter $Config.IPAddress $InterfaceInfo $AdapterName)) { return "Red" }
+    if (Test-ConfigActive $Config $InterfaceInfo[$AdapterName]) { return "Green" }
+    return ""
+}
+
 ## Funktioner för Konfigurationshantering
 # Funktion för att ladda data från config
 function Load-ConfigData {
@@ -880,22 +943,141 @@ function Read-FavoriteName {
     return $Name
 }
 
-# Funktion för att rensa historiken
-function Clear-IPHistory {
-    Write-Title "Rensa IP-historik"
+# Funktion som visar historiken som en lista och låter användaren välja en post
+# Med -AdapterName färgas raderna som i favoritlistan (grön = kortets nuvarande, röd = IP används av annat kort)
+# Returnerar vald post (display-objekt med Index och Favorit), en bokstav från ExtraOptions eller "Q"
+function Read-HistoryChoice {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [AllowEmptyCollection()]
+        [object[]]$History,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [AllowEmptyCollection()]
+        [object[]]$Favorites,
+
+        [Parameter(Mandatory=$true)]
+        [string]$Title,
+
+        [Parameter(Mandatory=$false)]
+        [hashtable]$InterfaceInfo,
+
+        [Parameter(Mandatory=$false)]
+        [string]$AdapterName,
+
+        [Parameter(Mandatory=$false)]
+        [System.Collections.IDictionary]$ExtraOptions = @{}
+    )
+
+    $HistoryList = @(Get-HistoryDisplayList $History $Favorites)
+
+    if ($AdapterName) {
+        if (-not $InterfaceInfo) { $InterfaceInfo = Get-NetworkInterfaceInfo }
+        foreach ($Item in $HistoryList) {
+            $Item | Add-Member -NotePropertyName RowColor -NotePropertyValue (Get-ConfigRowColor $History[$Item.Index] $InterfaceInfo $AdapterName)
+        }
+    }
+
+    return Read-UserChoice $HistoryList -Title $Title -DisplayProperties @("Senast använd", "IP-adress", "Gateway", "DNS", "Favorit") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
+}
+
+# Funktion som sparar en historikpost som ny favorit. Inställningarna kan ändras först, sedan frågas efter namn
+function Save-HistoryAsFavorite {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Entry
+    )
+
+    # Visa vad som sparas och erbjud att ändra innan (Enter behåller varje värde)
+    $GatewayText = if ($Entry.Gateway) { $Entry.Gateway } else { "-" }
+    $DNSText = if ($Entry.DNSServer) { $Entry.DNSServer } else { "-" }
+    Write-Host "`nIP: $($Entry.IPAddress)  Mask: $($Entry.SubnetMask)  Gateway: $GatewayText  DNS: $DNSText" -ForegroundColor Cyan
+
+    if (Read-YesNo "Vill du ändra inställningarna innan de sparas?") {
+        Write-Host "Tryck Enter för att behålla ett värde." -ForegroundColor DarkGray
+        $Edited = Read-StaticConfig -Defaults $Entry
+        if (-not $Edited) {
+            Write-Notice "Favoriten sparades inte." -ForegroundColor Yellow
+            return
+        }
+        $Entry = $Edited
+    }
+
+    $Name = Read-FavoriteName
+    $NewFavorite = [PSCustomObject]@{
+        Name = $Name
+        Type = "Static"
+        IPAddress = $Entry.IPAddress
+        SubnetMask = $Entry.SubnetMask
+        Gateway = $Entry.Gateway
+        DNSServer = $Entry.DNSServer
+    }
+
+    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
+    $Global:ConfigData.FavoriteConfigurations = $Favorites + $NewFavorite
+    Write-Host "`nFavoriten '$Name' lades till." -ForegroundColor Green
+    Save-ConfigData $Global:ConfigData
+}
+
+# Hanteringsmenyn: välj en post i historiken och spara den som favorit
+function Add-FavoriteFromHistory {
+    Write-Title "Spara favorit från IP-historik"
 
     $History = @($Global:ConfigData.History | Where-Object { $null -ne $_ })
+    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
 
     if ($History.Count -eq 0) {
-        Write-Notice "Historiken är redan tom." -ForegroundColor Yellow
+        Write-Notice "Historiken är tom." -ForegroundColor Yellow
         return
     }
 
-    if (-not (Read-YesNo "Vill du rensa historiken ($($History.Count) poster)?")) { return }
+    $Choice = Read-HistoryChoice $History $Favorites -Title "Välj post att spara som favorit"
 
-    Set-ConfigHistory @()
-    Write-Host "Historiken rensades." -ForegroundColor Green
-    Save-ConfigData $Global:ConfigData
+    # "Q" returneras som text
+    if ($Choice -is [string]) { return }
+
+    if ($Choice.Favorit) {
+        Write-Notice "Inställningen finns redan som favoriten '$($Choice.Favorit)'." -ForegroundColor Yellow
+        return
+    }
+
+    Save-HistoryAsFavorite $History[$Choice.Index]
+}
+
+# Hanteringsmenyn: radera enskilda poster ur historiken, eller hela historiken med A
+function Remove-HistoryEntry {
+    do {
+        Write-Title "Radera från IP-historik"
+
+        $History = @($Global:ConfigData.History | Where-Object { $null -ne $_ })
+        $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
+
+        if ($History.Count -eq 0) {
+            Write-Notice "Historiken är tom." -ForegroundColor Yellow
+            return
+        }
+
+        $ExtraOptions = [ordered]@{ A = "Radera hela historiken" }
+        $Choice = Read-HistoryChoice $History $Favorites -Title "Välj post att radera" -ExtraOptions $ExtraOptions
+
+        if ($Choice -is [string]) {
+            if ($Choice -eq "A" -and (Read-YesNo "Vill du radera hela historiken ($($History.Count) poster)?")) {
+                Set-ConfigHistory @()
+                Write-Host "Historiken rensades." -ForegroundColor Green
+                Save-ConfigData $Global:ConfigData
+                return
+            }
+            # Q (eller Nej till att radera allt)
+            if ($Choice -eq "Q") { return }
+        }
+        else {
+            # En post: raderas direkt (favoriter påverkas inte), listan visas igen
+            $Removed = $History[$Choice.Index]
+            Set-ConfigHistory @(Remove-ArrayItemAt $History $Choice.Index)
+            Write-Host "Posten $($Removed.IPAddress) ($($Removed.Timestamp)) raderades från historiken." -ForegroundColor Green
+            Save-ConfigData $Global:ConfigData
+        }
+    } while ($true)
 }
 
 # Skapa en ny config file ---WIZARD---
@@ -1073,16 +1255,30 @@ function Add-Favorite {
 }
 
 # Funktion som läser in en statisk IP-konfiguration (IP, mask, gateway och DNS) med validering
-# Används både för nya favoriter och för manuell inmatning. Returnerar $null om användaren avbryter med Q
+# Används för nya favoriter, manuell inmatning och för att redigera en historikpost (-Defaults).
+# Returnerar $null om användaren avbryter med Q
 function Read-StaticConfig {
-    $IPAddress = Read-IPv4Input "Ange IP-adress" -AllowCancel
+    param(
+        # Befintlig konfiguration vars värden används som standardvärden (Enter behåller värdet)
+        [Parameter(Mandatory=$false)]
+        [psobject]$Defaults
+    )
+
+    $DefaultMask = if ($Defaults.SubnetMask) { $Defaults.SubnetMask } else { "255.255.255.0" }
+    $DefaultDNS = if ($Defaults) { "$($Defaults.DNSServer)" } else { "8.8.8.8" }
+
+    $IPAddress = Read-IPv4Input "Ange IP-adress" -DefaultValue "$($Defaults.IPAddress)" -AllowCancel
     if (-not $IPAddress) { return $null }
 
-    $SubnetMask = Read-IPv4Input "Ange subnätmask" -DefaultValue "255.255.255.0" -IsMask
+    $SubnetMask = Read-IPv4Input "Ange subnätmask" -DefaultValue $DefaultMask -IsMask
 
     # Gatewayen måste ligga i samma subnät som IP-adressen, annars vägrar Windows att sätta den
     do {
-        $Gateway = Read-IPv4Input "Ange standard gateway" -Optional
+        if ($Defaults.Gateway) {
+            $Gateway = Read-IPv4Input "Ange standard gateway" -DefaultValue $Defaults.Gateway -AllowClear
+        } else {
+            $Gateway = Read-IPv4Input "Ange standard gateway" -Optional
+        }
         $GatewayOK = (-not $Gateway) -or
             (($Gateway -ne $IPAddress) -and (Test-SameSubnet $IPAddress $Gateway $SubnetMask))
         if (-not $GatewayOK) {
@@ -1090,7 +1286,12 @@ function Read-StaticConfig {
         }
     } while (-not $GatewayOK)
 
-    $DNSServer = Read-IPv4Input "Ange DNS-server" -DefaultValue "8.8.8.8" -AllowList
+    # DNS: "-" ger ingen DNS-server (DNS återställs när inställningen tillämpas)
+    if ($DefaultDNS) {
+        $DNSServer = Read-IPv4Input "Ange DNS-server" -DefaultValue $DefaultDNS -AllowList -AllowClear
+    } else {
+        $DNSServer = Read-IPv4Input "Ange DNS-server" -AllowList -Optional
+    }
 
     return [PSCustomObject]@{
         Type = "Static"
@@ -1134,8 +1335,9 @@ function Manage-Configuration {
         [PSCustomObject]@{ Alternativ = "Lägg till nätverkskort"; Action = "AddAdapter" }
         [PSCustomObject]@{ Alternativ = "Radera nätverkskort"; Action = "RemoveAdapter" }
         [PSCustomObject]@{ Alternativ = "Lägg till favorit"; Action = "AddFavorite" }
+        [PSCustomObject]@{ Alternativ = "Spara favorit från IP-historik"; Action = "AddFavoriteFromHistory" }
         [PSCustomObject]@{ Alternativ = "Radera favorit"; Action = "RemoveFavorite" }
-        [PSCustomObject]@{ Alternativ = "Rensa IP-historik"; Action = "ClearHistory" }
+        [PSCustomObject]@{ Alternativ = "Radera från IP-historik"; Action = "RemoveHistory" }
     )
 
     do {
@@ -1157,8 +1359,9 @@ function Manage-Configuration {
             "AddAdapter" { Add-Adapter }
             "RemoveAdapter" { Remove-Adapter }
             "AddFavorite" { Add-Favorite }
+            "AddFavoriteFromHistory" { Add-FavoriteFromHistory }
             "RemoveFavorite" { Remove-Favorite }
-            "ClearHistory" { Clear-IPHistory }
+            "RemoveHistory" { Remove-HistoryEntry }
         }
     } while ($true)
 }
@@ -1225,20 +1428,19 @@ function Apply-Configuration {
     $SelectedConfig = $null
     do {
         Write-Title $Title -TitleColor "Cyan" -HighlightAdapter $SelectedAdapter.Name
-        $CurrentInfo = (Get-NetworkInterfaceInfo)[$SelectedAdapter.Name]
+        $InterfaceInfo = Get-NetworkInterfaceInfo
 
-        # Favoriterna, med den som kortet har just nu i grönt
+        # Favoriterna: grön = kortets nuvarande inställning, röd = IP-adressen används av ett annat kort
         $ChoiceList = @(Get-FavoriteDisplayList $Favorites)
         foreach ($Item in $ChoiceList) {
-            $Item | Add-Member -NotePropertyName IsActive -NotePropertyValue (Test-ConfigActive $Favorites[$Item.Index] $CurrentInfo)
+            $Item | Add-Member -NotePropertyName RowColor -NotePropertyValue (Get-ConfigRowColor $Favorites[$Item.Index] $InterfaceInfo $SelectedAdapter.Name)
         }
 
         # H visas bara när det finns historik
         $ExtraOptions = [ordered]@{ N = "Ange IP-adress manuellt" }
         if ($History.Count -gt 0) { $ExtraOptions["H"] = "Välj från IP-historik ($($History.Count) poster)" }
 
-        $ChoiceTitle = "Välj favorit (grön rad = kortets nuvarande inställning)"
-        $ConfigChoice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -HighlightProperty "IsActive" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
+        $ConfigChoice = Read-UserChoice $ChoiceList -Title "Välj favorit" -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
 
         if ($ConfigChoice -is [string]) {
             switch ($ConfigChoice) {
@@ -1253,14 +1455,7 @@ function Apply-Configuration {
                 # Historikmenyn
                 "H" {
                     Write-Title "IP-historik för $($SelectedAdapter.Alias)" -TitleColor "Cyan" -HighlightAdapter $SelectedAdapter.Name
-
-                    $HistoryList = @(Get-HistoryDisplayList $History $Favorites)
-                    foreach ($Item in $HistoryList) {
-                        $Item | Add-Member -NotePropertyName IsActive -NotePropertyValue (Test-ConfigActive $History[$Item.Index] $CurrentInfo)
-                    }
-
-                    $HistoryTitle = "Välj tidigare IP-inställning (grön rad = kortets nuvarande inställning)"
-                    $HistoryChoice = Read-UserChoice $HistoryList -Title $HistoryTitle -DisplayProperties @("Senast använd", "IP-adress", "Gateway", "DNS", "Favorit") -ShowTitles $true -HighlightProperty "IsActive" -QuitText "Tillbaka"
+                    $HistoryChoice = Read-HistoryChoice $History $Favorites -Title "Välj tidigare IP-inställning" -InterfaceInfo $InterfaceInfo -AdapterName $SelectedAdapter.Name
 
                     # Q: tillbaka till favoritlistan
                     if ($HistoryChoice -isnot [string]) {
@@ -1279,6 +1474,20 @@ function Apply-Configuration {
         else {
             $SelectedConfig = $Favorites[$ConfigChoice.Index]
             $ConfigName = $ConfigChoice.Namn
+        }
+
+        # Varna om IP-adressen redan används av ett annat kort (läses om, inmatningen kan ha tagit tid)
+        if ($SelectedConfig -and $SelectedConfig.Type -eq "Static") {
+            $ConflictName = Get-IPConflictAdapter $SelectedConfig.IPAddress (Get-NetworkInterfaceInfo) $SelectedAdapter.Name
+            if ($ConflictName) {
+                Write-Host "`nIP-adressen $($SelectedConfig.IPAddress) används redan av kortet '$(Get-AdapterDisplayName $ConflictName)'." -ForegroundColor Red
+                if (-not (Read-YesNo "Vill du ändå använda den på '$($SelectedAdapter.Alias)'?")) {
+                    # Tillbaka till favoritlistan
+                    $SelectedConfig = $null
+                    $FromHistory = $false
+                    $SaveableHistory = $false
+                }
+            }
         }
     } while (-not $SelectedConfig)
 
@@ -1335,16 +1544,7 @@ function Apply-Configuration {
     # (en manuellt inmatad IP hamnar i historiken och kan sparas därifrån senare)
     if ($Applied -and $FromHistory -and $SaveableHistory) {
         if (Read-YesNo "`nVill du spara inställningen som favorit?") {
-            $NewFavorite = [PSCustomObject]@{
-                Name = Read-FavoriteName
-                Type = "Static"
-                IPAddress = $SelectedConfig.IPAddress
-                SubnetMask = $SelectedConfig.SubnetMask
-                Gateway = $SelectedConfig.Gateway
-                DNSServer = $SelectedConfig.DNSServer
-            }
-            $Global:ConfigData.FavoriteConfigurations = $Favorites + $NewFavorite
-            Save-ConfigData $Global:ConfigData
+            Save-HistoryAsFavorite $SelectedConfig
         }
     }
 

@@ -10,7 +10,7 @@ Skriptet passar dig som ofta byter nät, till exempel när du kopplar upp dig mo
 - **Valda nätverkskort med alias**: bara de kort du valt visas, med aktuell IP-adress och DHCP-status.
 - **Manuell IP**: ange en IP-adress direkt utan att först skapa en favorit.
 - **Historik**: de 5 senast tillämpade statiska inställningarna (även manuellt inmatade) sparas automatiskt och kan väljas igen eller sparas som favorit.
-- **Aktuell IP alltid synlig**: överst på varje skärm, och den aktiva konfigurationen markeras i grönt.
+- **Aktuell IP alltid synlig**: överst på varje skärm. Den aktiva konfigurationen markeras i grönt, och adresser som redan används av ett annat kort i rött.
 - **Wizard**: saknas konfigurationsfilen guidas du genom att skapa den vid första start.
 - **Validering**: IP-adresser, subnätmasker och gateway (måste ligga i samma subnät som IP-adressen) kontrolleras innan något sparas.
 - **Startar om som administratör**: körs skriptet utan adminrättigheter startar det om sig självt via UAC.
@@ -95,10 +95,13 @@ Q. Avsluta
 
 ### Välj konfiguration
 
-När du valt ett kort visas favoriterna. Den konfiguration som kortet har just nu visas i grönt:
+När du valt ett kort visas favoriterna. Raderna är färgmarkerade:
+
+- **Grön**: kortets nuvarande inställning.
+- **Röd**: IP-adressen används redan av ett annat kort. Väljer du den får du en varning som visar vilket kort det är, och du kan välja att avbryta. Samma kontroll görs för manuellt inmatade adresser.
 
 ```
-Välj favorit (grön rad = kortets nuvarande inställning)
+Välj favorit
 ------------------------------------
 # Namn                   Typ     IP-adress        Gateway     DNS
 - ----                   ---     ---------        -------     ---
@@ -118,10 +121,10 @@ Q. Tillbaka
 
 ### IP-historik (H)
 
-Historiken innehåller de senast tillämpade statiska inställningarna, senaste först, även manuellt inmatade. Kolumnen *Favorit* visar om inställningen redan finns som favorit:
+Historiken innehåller de senast tillämpade statiska inställningarna, senaste först, även manuellt inmatade. Kolumnen *Favorit* visar om inställningen redan finns som favorit. Raderna färgas på samma sätt som favoritlistan:
 
 ```
-Välj tidigare IP-inställning (grön rad = kortets nuvarande inställning)
+Välj tidigare IP-inställning
 ------------------------------------
 # Senast använd    IP-adress        Gateway     DNS              Favorit
 - -------------    ---------        -------     ---              -------
@@ -131,7 +134,7 @@ Q. Tillbaka
 ------------------------------------
 ```
 
-- **Siffra**: tillämpar inställningen. Är den inte redan en favorit får du frågan om du vill spara den som favorit.
+- **Siffra**: tillämpar inställningen. Är den inte redan en favorit får du frågan om du vill spara den som favorit (se *Spara som favorit* nedan).
 - **Q**: tillbaka till favoritlistan.
 
 ### Hanteringsmenyn (M)
@@ -141,11 +144,33 @@ Q. Tillbaka
 | 1. Lägg till nätverkskort | Välj ett kort på datorn och ge det ett alias. Kortet visas sedan på startsidan. |
 | 2. Radera nätverkskort | Tar bort kortet från listan. Kortets IP-inställningar ändras inte. |
 | 3. Lägg till favorit | Ny DHCP- eller statisk konfiguration. |
-| 4. Radera favorit | Tar bort en sparad favorit (efter bekräftelse). |
-| 5. Rensa IP-historik | Tömmer historiken över tidigare statiska IP-inställningar. |
+| 4. Spara favorit från IP-historik | Välj en post i historiken, ändra den om du vill och ge den ett namn (se *Spara som favorit* nedan). Poster som redan är favoriter sparas inte igen. |
+| 5. Radera favorit | Tar bort en sparad favorit (efter bekräftelse). |
+| 6. Radera från IP-historik | Visar historiken. Välj en post för att radera den, eller `A` för att radera hela historiken (efter bekräftelse). |
 | Q. Tillbaka | Tillbaka till startsidan. |
 
 I alla menyer anger du siffran eller bokstaven för ditt val (stora eller små bokstäver) och `Q` för att gå tillbaka.
+
+### Spara som favorit
+
+När en post från historiken sparas som favorit, via `H` eller via hanteringsmenyn, visas dess inställningar först, och du får frågan om du vill ändra dem:
+
+```
+IP: 10.10.0.5  Mask: 255.255.255.0  Gateway: 10.10.0.1  DNS: 8.8.8.8
+Vill du ändra inställningarna innan de sparas? (J/N): J
+Tryck Enter för att behålla ett värde.
+Ange IP-adress (Standardvärde: '10.10.0.5') (Q för att avbryta): 10.10.0.6
+Ange subnätmask (Standardvärde: '255.255.255.0'):
+Ange standard gateway (Standardvärde: '10.10.0.1') ('-' = ingen): -
+Ange DNS-server, flera separeras med kommatecken (Standardvärde: '8.8.8.8') ('-' = ingen):
+Ange namn för favoriten (t.ex. Kontor Statisk): PLC-labb
+```
+
+- **Enter** behåller värdet.
+- **`-`** tar bort gateway eller DNS.
+- **`Q`** vid IP-adressen avbryter utan att något sparas.
+
+Historikposten själv ändras inte.
 
 ### Vad händer när en konfiguration tillämpas?
 
