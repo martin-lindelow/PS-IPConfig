@@ -1,5 +1,11 @@
 # PS-IPConfig
 
+[![Latest release](https://img.shields.io/github/v/release/martin-lindelow/PS-IPConfig)](https://github.com/martin-lindelow/PS-IPConfig/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/martin-lindelow/PS-IPConfig/total)](https://github.com/martin-lindelow/PS-IPConfig/releases)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+![PowerShell 5.1 | 7+](https://img.shields.io/badge/PowerShell-5.1%20%7C%207%2B-5391FE?logo=powershell&logoColor=white)
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6)
+
 PowerShell script for quick IPv4 configuration on Windows. A simple menu switches a network adapter between DHCP and saved static IP settings, without clicking through the Control Panel.
 
 The script is made for anyone who changes networks often, for example when connecting to PLCs, switches or lab networks and then switching back to the office network.
