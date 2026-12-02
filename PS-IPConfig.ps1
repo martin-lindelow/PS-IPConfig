@@ -31,6 +31,8 @@
 .NOTES
     Requires Windows PowerShell 5.1 or PowerShell 7+ on Windows (modules NetAdapter, NetTCPIP and DnsClient).
     License: GNU GPL v3, see LICENSE.
+.LINK
+    https://github.com/martin-lindelow/PS-IPConfig
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
