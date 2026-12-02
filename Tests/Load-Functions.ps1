@@ -100,7 +100,7 @@ function Get-NetworkInterfaceInfo {
             Addresses = @($Active | ForEach-Object { $_.IP })
             PrefixLength = if ($Active.Count) { $Active[0].Prefix } else { $null }
             Gateway = if ($Routes.Count) { $Routes[0].NextHop } else { "-" }
-            DHCP = if ($Global:Net[$Key].Dhcp -eq "Enabled") { "Ja" } else { "Nej" }
+            DHCP = ($Global:Net[$Key].Dhcp -eq "Enabled")
         }
     }
     return $Result

@@ -200,7 +200,7 @@ När en post från historiken sparas som favorit, via `H` eller via hanteringsme
 
 ```
 IP: 10.10.0.5  Mask: 255.255.255.0  Gateway: 10.10.0.1  DNS: 8.8.8.8
-Vill du ändra inställningarna innan de sparas? (J/N): J
+Vill du ändra inställningarna innan de sparas? (Y/N): Y
 Tryck Enter för att behålla ett värde.
 Ange IP-adress (Standardvärde: '10.10.0.5') (Q för att avbryta): 10.10.0.6
 Ange subnätmask (Standardvärde: '255.255.255.0'):

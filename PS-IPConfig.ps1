@@ -130,18 +130,18 @@ function Format-AddressText {
     return "$($Info.IPAddress)"
 }
 
-# Funktion som gör om DHCP-status ("Ja"/"Nej"/"-") till typ ("DHCP"/"Statisk"/"-")
+# Funktion som gör om DHCP-status ($true/$false/$null) till typ ("DHCP"/"Statisk"/"-")
 function Format-DHCPText {
     param(
         [Parameter(Mandatory=$false, Position=0)]
-        [string]$DHCP
+        [object]$DHCP
     )
 
-    switch ($DHCP) {
-        "Ja" { return "DHCP" }
-        "Nej" { return "Statisk" }
-        default { return "-" }
+    if ($DHCP -is [bool]) {
+        if ($DHCP) { return "DHCP" }
+        return "Statisk"
     }
+    return "-"
 }
 
 # Funktion för att skriva en notis till användaren
@@ -179,7 +179,7 @@ function Get-SystemAdapters {
 
 # Funktion som hämtar IPv4-adress och DHCP-status för alla nätverkskort som är aktiverade (även frånkopplade)
 # Returnerar en hashtabell: kortets namn -> objekt med IPAddress (första), Addresses (alla IPv4), PrefixLength,
-# Gateway och DHCP ("Ja"/"Nej"/"-")
+# Gateway och DHCP ($true/$false, $null om okänt)
 # .NET används i stället för Get-NetIPAddress/Get-NetIPInterface eftersom det tar ca 20 ms, jämfört med
 # 1-2 sekunder första gången (modulerna NetAdapter/NetTCPIP behöver inte laddas för att visa menyn)
 function Get-NetworkInterfaceInfo {
@@ -190,7 +190,7 @@ function Get-NetworkInterfaceInfo {
         $AllAddresses = @()
         $PrefixLength = $null
         $Gateway = "-"
-        $DHCPStatus = "-"
+        $DHCPStatus = $null
 
         try {
             $Properties = $Interface.GetIPProperties()
@@ -216,7 +216,7 @@ function Get-NetworkInterfaceInfo {
             # GetIPv4Properties ger fel eller $null om IPv4 är avstängt på kortet
             $IPv4Properties = $Properties.GetIPv4Properties()
             if ($IPv4Properties) {
-                $DHCPStatus = if ($IPv4Properties.IsDhcpEnabled) { "Ja" } else { "Nej" }
+                $DHCPStatus = [bool]$IPv4Properties.IsDhcpEnabled
             }
         }
         catch {
@@ -252,11 +252,11 @@ function Format-IPList {
         # Inaktiverade kort finns inte i listan och visas med "-"
         $Info = $InterfaceInfo[$Adapter]
 
-        # (Egenskaperna är svenska eftersom de visas som kolumnrubriker i menyn)
+        # (Kolumnrubrikerna i menyn kommer från Get-ColumnLabel)
         [PSCustomObject]@{
-            Nätverkskort = $Adapter
-            "Aktuell IP" = if ($Info) { Format-AddressText $Info } else { "-" }
-            Typ = if ($Info) { Format-DHCPText $Info.DHCP } else { "-" }
+            Adapter = $Adapter
+            CurrentIP = if ($Info) { Format-AddressText $Info } else { "-" }
+            Type = if ($Info) { Format-DHCPText $Info.DHCP } else { "-" }
             Gateway = if ($Info) { $Info.Gateway } else { "-" }
         }
     }
@@ -424,7 +424,7 @@ function Read-IPv4Input {
     }
 }
 
-# Funktion för Ja/Nej-fråga. Returnerar $true för J och $false för N
+# Funktion för Ja/Nej-fråga. Svaras alltid med Y eller N (oavsett språk). Returnerar $true för Y och $false för N
 function Read-YesNo {
     param(
         [Parameter(Mandatory=$true, Position=0)]
@@ -432,10 +432,31 @@ function Read-YesNo {
     )
 
     while ($true) {
-        $Answer = (Read-Host "$Prompt (J/N)").Trim()
-        if ($Answer -eq "J") { return $true }
+        $Answer = (Read-Host "$Prompt (Y/N)").Trim()
+        if ($Answer -eq "Y") { return $true }
         if ($Answer -eq "N") { return $false }
-        Write-Notice "Ogiltigt val. Ange J eller N." -ForegroundColor Red
+        Write-Notice "Ogiltigt val. Ange Y eller N." -ForegroundColor Red
+    }
+}
+
+# Funktion som ger rubriken som visas för en kolumn i menyerna (egenskapsnamnen är på engelska)
+function Get-ColumnLabel {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [string]$Property
+    )
+
+    switch ($Property) {
+        "Name" { return "Namn" }
+        "Type" { return "Typ" }
+        "Address" { return "IP-adress" }
+        "CurrentIP" { return "Aktuell IP" }
+        "Group" { return "Grupp" }
+        "LastUsed" { return "Senast använd" }
+        "Favorite" { return "Favorit" }
+        "Adapter" { return "Nätverkskort" }
+        "Option" { return "Alternativ" }
+        default { return $Property }
     }
 }
 
@@ -484,9 +505,9 @@ function Read-UserChoice {
 
     # Bestäm kolumner (alltid samma för alla rader, även om första objektet saknar en egenskap)
     if ($DisplayProperties.Count -gt 0) {
-        $DisplayHeaders = @("#") + $DisplayProperties
+        $DisplayHeaders = @("#") + @($DisplayProperties | ForEach-Object { Get-ColumnLabel $_ })
     } else {
-        $DisplayHeaders = @("#", "Alternativ")
+        $DisplayHeaders = @("#", (Get-ColumnLabel "Option"))
     }
 
     # Förbered objekten för Format-Table
@@ -503,11 +524,11 @@ function Read-UserChoice {
         if ($DisplayProperties.Count -gt 0) {
             # Lägg till de specificerade egenskaperna (saknas en egenskap blir cellen tom)
             foreach ($PropName in $DisplayProperties) {
-                $ItemHashTable[$PropName] = "$($CurrentObject.$PropName)"
+                $ItemHashTable[(Get-ColumnLabel $PropName)] = "$($CurrentObject.$PropName)"
             }
         } else {
             # Ingen kolumn specificerad, visa objektet som text i en kolumn
-            $ItemHashTable["Alternativ"] = "$CurrentObject"
+            $ItemHashTable[(Get-ColumnLabel "Option")] = "$CurrentObject"
         }
 
         $MenuList += [PSCustomObject]$ItemHashTable
@@ -632,13 +653,13 @@ function Select-NewAdapter {
     Write-Host "Läser in IP-adresser..."
     $AdapterList = Format-IPList $AvailableNames
 
-    $Choice = Read-UserChoice $AdapterList -Title $Title -DisplayProperties @("Nätverkskort", "Aktuell IP", "Typ", "Gateway") -ShowDone $ShowDone -ShowTitles $true -QuitText $QuitText
+    $Choice = Read-UserChoice $AdapterList -Title $Title -DisplayProperties @("Adapter", "CurrentIP", "Type", "Gateway") -ShowDone $ShowDone -ShowTitles $true -QuitText $QuitText
 
     # "Q" eller "D" returneras som text
     if ($Choice -is [string]) { return $Choice }
 
     # Skapa alias för det valda nätverkskortet
-    $AdapterName = $Choice."Nätverkskort"
+    $AdapterName = $Choice.Adapter
     $AdapterAlias = Read-RequiredInput "Ange ett alias för '$AdapterName'." -DefaultValue $AdapterName
 
     return [PSCustomObject]@{
@@ -658,7 +679,7 @@ function Get-FavoriteDisplayList {
     for ($i = 0; $i -lt $Favorites.Count; $i++) {
         $Favorite = $Favorites[$i]
         $Item = Get-ConfigDisplayItem $Favorite -Name $Favorite.Name -Index $i -Source "Favorite"
-        $Item | Add-Member -NotePropertyName Grupp -NotePropertyValue (Get-FavoriteGroup $Favorite)
+        $Item | Add-Member -NotePropertyName Group -NotePropertyValue (Get-FavoriteGroup $Favorite)
         $Item
     }
 }
@@ -715,17 +736,17 @@ function Get-FavoriteMenuList {
     }
 
     # Favoriterna på den här nivån (-eq jämför utan hänsyn till stora/små bokstäver)
-    $AllItems | Where-Object { $_.Grupp -eq $Group }
+    $AllItems | Where-Object { $_.Group -eq $Group }
 
     # På översta nivån: en rad per grupp, grön om kortets nuvarande inställning finns i gruppen
     if (-not $Group) {
         foreach ($GroupName in (Get-FavoriteGroupNames $Favorites)) {
-            $GroupItems = @($AllItems | Where-Object { $_.Grupp -eq $GroupName })
+            $GroupItems = @($AllItems | Where-Object { $_.Group -eq $GroupName })
             $Count = $GroupItems.Count
             [PSCustomObject]@{
-                Namn = "$GroupName >"
-                Typ = "Grupp"
-                "IP-adress" = if ($Count -eq 1) { "1 favorit" } else { "$Count favoriter" }
+                Name = "$GroupName >"
+                Type = "Grupp"
+                Address = if ($Count -eq 1) { "1 favorit" } else { "$Count favoriter" }
                 Gateway = ""
                 DNS = ""
                 Source = "Group"
@@ -769,11 +790,11 @@ function Get-ConfigDisplayItem {
         $DNSText = if ($Config.DNSServer) { $Config.DNSServer } else { "-" }
     }
 
-    # (Egenskaperna är svenska eftersom de visas som kolumnrubriker i menyn)
+    # (Kolumnrubrikerna i menyn kommer från Get-ColumnLabel)
     [PSCustomObject]@{
-        Namn = $Name
-        Typ = $TypeText
-        "IP-adress" = $IPText
+        Name = $Name
+        Type = $TypeText
+        Address = $IPText
         Gateway = $GatewayText
         DNS = $DNSText
         Index = $Index
@@ -794,8 +815,8 @@ function Test-ConfigActive {
     )
 
     if (-not $Info) { return $false }
-    if ($Config.Type -eq "DHCP") { return ($Info.DHCP -eq "Ja") }
-    return ($Info.DHCP -eq "Nej" -and $Info.IPAddress -eq $Config.IPAddress)
+    if ($Config.Type -eq "DHCP") { return ($Info.DHCP -eq $true) }
+    return ($Info.DHCP -eq $false -and $Info.IPAddress -eq $Config.IPAddress)
 }
 
 # Funktion som kontrollerar om en IP-adress redan används av ett annat kort än $AdapterName
@@ -981,8 +1002,8 @@ function Get-HistoryDisplayList {
         }
 
         $Item = Get-ConfigDisplayItem $Entry -Name "Historik $($Entry.Timestamp)" -Index $i -Source "History"
-        $Item | Add-Member -NotePropertyName "Senast använd" -NotePropertyValue $Entry.Timestamp
-        $Item | Add-Member -NotePropertyName "Favorit" -NotePropertyValue $FavoriteName
+        $Item | Add-Member -NotePropertyName LastUsed -NotePropertyValue $Entry.Timestamp
+        $Item | Add-Member -NotePropertyName Favorite -NotePropertyValue $FavoriteName
         $Item
     }
 }
@@ -1008,11 +1029,11 @@ function Read-FavoriteGroup {
     $Favorites = @(Get-ConfigList Favorites)
     $Groups = @(Get-FavoriteGroupNames $Favorites)
 
-    $Options = @([PSCustomObject]@{ Grupp = "Ingen grupp"; Value = "" })
-    foreach ($Group in $Groups) { $Options += [PSCustomObject]@{ Grupp = $Group; Value = $Group } }
+    $Options = @([PSCustomObject]@{ Group = "Ingen grupp"; Value = "" })
+    foreach ($Group in $Groups) { $Options += [PSCustomObject]@{ Group = $Group; Value = $Group } }
 
     $ExtraOptions = [ordered]@{ N = "Ny grupp" }
-    $Choice = Read-UserChoice $Options -Title "Välj grupp för favoriten" -DisplayProperties @("Grupp") -ExtraOptions $ExtraOptions -QuitText "Avbryt"
+    $Choice = Read-UserChoice $Options -Title "Välj grupp för favoriten" -DisplayProperties @("Group") -ExtraOptions $ExtraOptions -QuitText "Avbryt"
 
     # En bokstav returneras som text, annars det valda objektet
     if ($Choice -isnot [string]) { return $Choice.Value }
@@ -1060,7 +1081,7 @@ function Save-NewFavorite {
 
 # Funktion som visar historiken som en lista och låter användaren välja en post
 # Med -AdapterName färgas raderna som i favoritlistan (grön = kortets nuvarande, röd = IP används av annat kort)
-# Returnerar vald post (display-objekt med Index och Favorit), en bokstav från ExtraOptions eller "Q"
+# Returnerar vald post (display-objekt med Index och Favorite), en bokstav från ExtraOptions eller "Q"
 function Read-HistoryChoice {
     param(
         [Parameter(Mandatory=$true, Position=0)]
@@ -1093,7 +1114,7 @@ function Read-HistoryChoice {
         }
     }
 
-    return Read-UserChoice $HistoryList -Title $Title -DisplayProperties @("Senast använd", "IP-adress", "Gateway", "DNS", "Favorit") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
+    return Read-UserChoice $HistoryList -Title $Title -DisplayProperties @("LastUsed", "Address", "Gateway", "DNS", "Favorite") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
 }
 
 # Funktion som sparar en historikpost som ny favorit. Inställningarna kan ändras först, sedan frågas efter namn
@@ -1138,8 +1159,8 @@ function Add-FavoriteFromHistory {
     # "Q" returneras som text
     if ($Choice -is [string]) { return }
 
-    if ($Choice.Favorit) {
-        Write-Notice "Inställningen finns redan som favoriten '$($Choice.Favorit)'." -ForegroundColor Yellow
+    if ($Choice.Favorite) {
+        Write-Notice "Inställningen finns redan som favoriten '$($Choice.Favorite)'." -ForegroundColor Yellow
         return
     }
 
@@ -1294,16 +1315,16 @@ function Remove-Adapter {
         return
     }
 
-    # (Egenskaperna är svenska eftersom de visas som kolumnrubriker i menyn)
+    # (Kolumnrubrikerna i menyn kommer från Get-ColumnLabel)
     $AdapterList = for ($i = 0; $i -lt $CurrentAdapters.Count; $i++) {
         [PSCustomObject]@{
             Alias = $CurrentAdapters[$i].Alias
-            Nätverkskort = $CurrentAdapters[$i].Name
+            Adapter = $CurrentAdapters[$i].Name
             Index = $i
         }
     }
 
-    $RemoveChoice = Read-UserChoice @($AdapterList) -Title "Välj kort att radera" -DisplayProperties @("Alias", "Nätverkskort") -ShowTitles $true -QuitText "Tillbaka"
+    $RemoveChoice = Read-UserChoice @($AdapterList) -Title "Välj kort att radera" -DisplayProperties @("Alias", "Adapter") -ShowTitles $true -QuitText "Tillbaka"
 
     # "Q" returneras som text
     if ($RemoveChoice -is [string]) { return }
@@ -1319,10 +1340,10 @@ function Add-Favorite {
     Write-Title "Lägg till ny favorit"
 
     $TypeOptions = @(
-        [PSCustomObject]@{ Alternativ = "DHCP (automatisk IP)"; Type = "DHCP" }
-        [PSCustomObject]@{ Alternativ = "Statisk IP"; Type = "Static" }
+        [PSCustomObject]@{ Option = "DHCP (automatisk IP)"; Type = "DHCP" }
+        [PSCustomObject]@{ Option = "Statisk IP"; Type = "Static" }
     )
-    $TypeChoice = Read-UserChoice $TypeOptions -Title "Välj konfigurationstyp" -DisplayProperties @("Alternativ") -QuitText "Tillbaka"
+    $TypeChoice = Read-UserChoice $TypeOptions -Title "Välj konfigurationstyp" -DisplayProperties @("Option") -QuitText "Tillbaka"
 
     # "Q" returneras som text
     if ($TypeChoice -is [string]) { return }
@@ -1401,8 +1422,8 @@ function Remove-Favorite {
 
     # Alla favoriter i en lista. Kolumnen Grupp visas bara om någon favorit har en grupp
     $FavoriteList = @(Get-FavoriteDisplayList $Favorites)
-    $Columns = @("Namn", "Typ", "IP-adress", "Gateway", "DNS")
-    if (@(Get-FavoriteGroupNames $Favorites).Count -gt 0) { $Columns = @("Grupp") + $Columns }
+    $Columns = @("Name", "Type", "Address", "Gateway", "DNS")
+    if (@(Get-FavoriteGroupNames $Favorites).Count -gt 0) { $Columns = @("Group") + $Columns }
     $RemoveChoice = Read-UserChoice $FavoriteList -Title "Välj favorit att radera" -DisplayProperties $Columns -ShowTitles $true -QuitText "Tillbaka"
 
     # "Q" returneras som text
@@ -1422,12 +1443,12 @@ function Remove-Favorite {
 # Hanteringsmenyn (nås med M från startsidan)
 function Show-ManageMenu {
     $ConfigOptions = @(
-        [PSCustomObject]@{ Alternativ = "Lägg till nätverkskort"; Action = "AddAdapter" }
-        [PSCustomObject]@{ Alternativ = "Radera nätverkskort"; Action = "RemoveAdapter" }
-        [PSCustomObject]@{ Alternativ = "Lägg till favorit"; Action = "AddFavorite" }
-        [PSCustomObject]@{ Alternativ = "Spara favorit från IP-historik"; Action = "AddFavoriteFromHistory" }
-        [PSCustomObject]@{ Alternativ = "Radera favorit"; Action = "RemoveFavorite" }
-        [PSCustomObject]@{ Alternativ = "Radera från IP-historik"; Action = "RemoveHistory" }
+        [PSCustomObject]@{ Option = "Lägg till nätverkskort"; Action = "AddAdapter" }
+        [PSCustomObject]@{ Option = "Radera nätverkskort"; Action = "RemoveAdapter" }
+        [PSCustomObject]@{ Option = "Lägg till favorit"; Action = "AddFavorite" }
+        [PSCustomObject]@{ Option = "Spara favorit från IP-historik"; Action = "AddFavoriteFromHistory" }
+        [PSCustomObject]@{ Option = "Radera favorit"; Action = "RemoveFavorite" }
+        [PSCustomObject]@{ Option = "Radera från IP-historik"; Action = "RemoveHistory" }
     )
 
     do {
@@ -1440,7 +1461,7 @@ function Show-ManageMenu {
 
         Write-Host "`nNätverkskort: $AdapterCount   Favoriter: $FavoriteCount   IP-historik: $HistoryCount poster" -ForegroundColor Cyan
 
-        $ConfigChoice = Read-UserChoice $ConfigOptions -Title "Välj åtgärd" -DisplayProperties @("Alternativ") -QuitText "Tillbaka"
+        $ConfigChoice = Read-UserChoice $ConfigOptions -Title "Välj åtgärd" -DisplayProperties @("Option") -QuitText "Tillbaka"
 
         # "Q" returneras som text
         if ($ConfigChoice -is [string]) { return }
@@ -1475,11 +1496,11 @@ function Select-ConfiguredAdapter {
     $InterfaceInfo = Get-NetworkInterfaceInfo
     $AvailableAdapters = @($ConfiguredAdapters | Where-Object { $InterfaceInfo.ContainsKey($_.Name) })
 
-    # (Egenskaperna är svenska eftersom de visas som kolumnrubriker i menyn)
+    # (Kolumnrubrikerna i menyn kommer från Get-ColumnLabel)
     $AdapterList = for ($i = 0; $i -lt $AvailableAdapters.Count; $i++) {
         [PSCustomObject]@{
             Alias = $AvailableAdapters[$i].Alias
-            Nätverkskort = $AvailableAdapters[$i].Name
+            Adapter = $AvailableAdapters[$i].Name
             Index = $i
         }
     }
@@ -1536,7 +1557,7 @@ function Select-AdapterConfig {
         }
 
         $ChoiceTitle = if ($CurrentGroup) { "Välj favorit i $CurrentGroup" } else { "Välj favorit" }
-        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
+        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Name", "Type", "Address", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
 
         if ($Choice -isnot [string]) {
             if ($Choice.Source -eq "Group") {
@@ -1544,7 +1565,7 @@ function Select-AdapterConfig {
                 $CurrentGroup = $Choice.Group
                 continue
             }
-            $Selection = [PSCustomObject]@{ Config = $Favorites[$Choice.Index]; Name = $Choice.Namn; OfferSave = $false }
+            $Selection = [PSCustomObject]@{ Config = $Favorites[$Choice.Index]; Name = $Choice.Name; OfferSave = $false }
         }
         elseif ($CurrentGroup) {
             # Q i en grupp: tillbaka till översta nivån
@@ -1566,7 +1587,7 @@ function Select-AdapterConfig {
             if ($HistoryChoice -is [string]) { continue }
 
             # Frågan om att spara som favorit behövs bara om posten inte redan är en favorit
-            $Selection = [PSCustomObject]@{ Config = $History[$HistoryChoice.Index]; Name = $HistoryChoice.Namn; OfferSave = (-not $HistoryChoice.Favorit) }
+            $Selection = [PSCustomObject]@{ Config = $History[$HistoryChoice.Index]; Name = $HistoryChoice.Name; OfferSave = (-not $HistoryChoice.Favorite) }
         }
         else {
             # Q: tillbaka till startsidan
