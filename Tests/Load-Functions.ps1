@@ -12,7 +12,8 @@ function Global:Read-Host { param([Parameter(Position=0)]$Prompt)
     if ($Global:InputQueue.Count -eq 0) { throw "INPUT QUEUE EMPTY at prompt: $Prompt" }
     $Value = [string]$Global:InputQueue.Dequeue()
     # An empty answer in a menu is always a mistake in the test (e.g. an Enter that is no longer asked for)
-    if ($Value -eq "" -and "$Prompt" -like "Ange ditt val*") { throw "EMPTY MENU CHOICE at prompt: $Prompt" }
+    # (the menu prompt is recognized from the current language's EnterChoice text)
+    if ($Value -eq "" -and "$Prompt" -like (($UIText.EnterChoice -replace '\{0\}.*$') + "*")) { throw "EMPTY MENU CHOICE at prompt: $Prompt" }
     return $Value
 }
 function Global:Clear-Host { [void]$Global:Calls.Add("Clear-Host") }
@@ -106,8 +107,8 @@ function Get-NetworkInterfaceInfo {
     return $Result
 }
 
-# The tests check the Swedish texts
-$UIText = Import-UIText -BaseDirectory (Split-Path $ScriptFile) -Language "sv-SE"
+# The tests check the English texts (the default language)
+$UIText = Import-UIText -BaseDirectory (Join-Path (Split-Path $ScriptFile) "Languages") -Language "en-US"
 $ConfigFile = $TestConfigFile
 $MaxHistory = 5
 $Global:ConfigData = $null

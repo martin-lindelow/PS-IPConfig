@@ -48,10 +48,12 @@
     ConfigureTitle          = 'Configure {0}'
     ChooseFavorite          = 'Choose favorite'
     ChooseFavoriteInGroup   = 'Choose favorite in {0}'
-    GroupCountOne           = '1 favorite'
-    GroupCountMany          = '{0} favorites'
+    FavoriteCountOne        = '1 favorite'
+    FavoriteCountMany       = '{0} favorites'
+    HistoryCountOne         = '1 entry'
+    HistoryCountMany        = '{0} entries'
     EnterManualIP           = 'Enter IP address manually'
-    ChooseFromHistory       = 'Choose from IP history ({0} entries)'
+    ChooseFromHistory       = 'Choose from IP history ({0})'
     EnterSettingsFor        = "Enter settings for '{0}'."
     ManualIPName            = 'Manual IP {0}'
     HistoryTitle            = 'IP history for {0}'
@@ -103,7 +105,7 @@
 
     # Manage menu
     ManageTitle             = 'Manage network adapters and favorites'
-    ManageSummary           = 'Network adapters: {0}   Favorites: {1}   IP history: {2} entries'
+    ManageSummary           = 'Network adapters: {0}   Favorites: {1}   IP history: {2}'
     ChooseAction            = 'Choose action'
     MenuAddAdapter          = 'Add network adapter'
     MenuRemoveAdapter       = 'Remove network adapter'
@@ -143,7 +145,7 @@
     RemoveHistoryTitle      = 'Remove from IP history'
     RemoveAllHistory        = 'Remove the whole history'
     ChooseEntryToRemove     = 'Choose entry to remove'
-    ConfirmRemoveAllHistory = 'Do you want to remove the whole history ({0} entries)?'
+    ConfirmRemoveAllHistory = 'Do you want to remove the whole history ({0})?'
     HistoryCleared          = 'The history was cleared.'
     HistoryEntryRemoved     = 'The entry {0} ({1}) was removed from the history.'
 
@@ -173,7 +175,7 @@
     # Start as administrator
     NotAdmin                = 'This script must be run as administrator! Restarting...'
     AdminRestartFailed      = 'Could not start as administrator: {0}'
-    WindowTitle             = 'PS-IPConfig (Administrator)'
+    WindowTitle             = 'PS-IPConfig {0} (Administrator)'
 
     # Language
     LanguageNotFound        = "The language '{0}' is not available, using {1}."

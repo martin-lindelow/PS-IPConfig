@@ -48,10 +48,12 @@
     ConfigureTitle          = 'Konfigurera {0}'
     ChooseFavorite          = 'Välj favorit'
     ChooseFavoriteInGroup   = 'Välj favorit i {0}'
-    GroupCountOne           = '1 favorit'
-    GroupCountMany          = '{0} favoriter'
+    FavoriteCountOne        = '1 favorit'
+    FavoriteCountMany       = '{0} favoriter'
+    HistoryCountOne         = '1 post'
+    HistoryCountMany        = '{0} poster'
     EnterManualIP           = 'Ange IP-adress manuellt'
-    ChooseFromHistory       = 'Välj från IP-historik ({0} poster)'
+    ChooseFromHistory       = 'Välj från IP-historik ({0})'
     EnterSettingsFor        = "Ange inställningar för '{0}'."
     ManualIPName            = 'Manuell IP {0}'
     HistoryTitle            = 'IP-historik för {0}'
@@ -103,7 +105,7 @@
 
     # Manage menu
     ManageTitle             = 'Hantera nätverkskort och favoriter'
-    ManageSummary           = 'Nätverkskort: {0}   Favoriter: {1}   IP-historik: {2} poster'
+    ManageSummary           = 'Nätverkskort: {0}   Favoriter: {1}   IP-historik: {2}'
     ChooseAction            = 'Välj åtgärd'
     MenuAddAdapter          = 'Lägg till nätverkskort'
     MenuRemoveAdapter       = 'Radera nätverkskort'
@@ -143,7 +145,7 @@
     RemoveHistoryTitle      = 'Radera från IP-historik'
     RemoveAllHistory        = 'Radera hela historiken'
     ChooseEntryToRemove     = 'Välj post att radera'
-    ConfirmRemoveAllHistory = 'Vill du radera hela historiken ({0} poster)?'
+    ConfirmRemoveAllHistory = 'Vill du radera hela historiken ({0})?'
     HistoryCleared          = 'Historiken rensades.'
     HistoryEntryRemoved     = 'Posten {0} ({1}) raderades från historiken.'
 
@@ -173,7 +175,7 @@
     # Start as administrator
     NotAdmin                = 'Detta skript måste köras som administratör! Startar om...'
     AdminRestartFailed      = 'Kunde inte starta som administratör: {0}'
-    WindowTitle             = 'PS-IPConfig (Administratör)'
+    WindowTitle             = 'PS-IPConfig {0} (Administratör)'
 
     # Language
     LanguageNotFound        = "Språket '{0}' finns inte, använder {1}."

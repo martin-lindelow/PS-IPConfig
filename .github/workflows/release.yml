@@ -1,0 +1,36 @@
+# Creates a GitHub release when a tag v<version> is pushed (see RELEASING.md and Tools/New-Release.ps1).
+# The release gets Install-PSIPConfig.cmd as a download and release notes generated from the merged pull requests.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check that the tag matches $ScriptVersion
+        shell: pwsh
+        run: |
+          $Text = Get-Content -Path PS-IPConfig.ps1 -Raw
+          if ($Text -notmatch '(?m)^\$ScriptVersion = "([^"]+)"') { throw 'No $ScriptVersion found in PS-IPConfig.ps1' }
+          if ("v$($Matches[1])" -ne $env:TAG) { throw "The tag $env:TAG does not match `$ScriptVersion = $($Matches[1])" }
+
+      - name: Test the installer
+        shell: pwsh
+        run: ./Tests/Test-Installer.ps1
+
+      - name: Create the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:TAG Install-PSIPConfig.cmd --verify-tag --title "PS-IPConfig $env:TAG" --generate-notes

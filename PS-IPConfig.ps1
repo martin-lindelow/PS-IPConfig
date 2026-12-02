@@ -13,7 +13,8 @@
 
 .PARAMETER Language
     User interface language, e.g. en-US or sv-SE. If not given, "Language" in Config.json is used,
-    then the Windows display language. Falls back to en-US if no matching language file exists.
+    then the Windows display language. Falls back to en-US if no matching language file exists in the
+    Languages folder. Texts missing in a language are shown in English.
 
 .EXAMPLE
     .\PS-IPConfig.ps1
@@ -41,9 +42,13 @@ param(
     [string]$Language
 )
 
+# Version of the script. Raise it before a release; the release tag must be v<version> (see RELEASING.md)
+$ScriptVersion = "1.0.0"
+
 ## Paths
 $ScriptPath = $PSScriptRoot
 $ConfigFile = Join-Path -Path $ScriptPath -ChildPath "Config.json"
+$LanguagePath = Join-Path -Path $ScriptPath -ChildPath "Languages"
 $Global:ConfigData = $null
 
 # Maximum number of static IP configurations kept in the history
@@ -51,7 +56,8 @@ $MaxHistory = 5
 
 ## Global functions
 
-# Reads the user interface texts from <Language>\PS-IPConfig.psd1 next to the script
+# Reads the user interface texts from Languages\<Language>\PS-IPConfig.psd1
+# The English texts are read first, so a text missing in the chosen language is shown in English
 # Returns a hashtable with the texts (keys as in the language file)
 function Import-UIText {
     param(
@@ -62,11 +68,15 @@ function Import-UIText {
         [string]$Language
     )
 
-    Import-LocalizedData -BindingVariable Texts -BaseDirectory $BaseDirectory -FileName "PS-IPConfig.psd1" -UICulture $Language -ErrorAction Stop
+    $Texts = @{}
+    foreach ($Culture in @("en-US", $Language) | Select-Object -Unique) {
+        Import-LocalizedData -BindingVariable LanguageTexts -BaseDirectory $BaseDirectory -FileName "PS-IPConfig.psd1" -UICulture $Culture -ErrorAction Stop
+        foreach ($Key in $LanguageTexts.Keys) { $Texts[$Key] = $LanguageTexts[$Key] }
+    }
     return $Texts
 }
 
-# Chooses the user interface language: the first candidate that has a language folder next to the script.
+# Chooses the user interface language: the first candidate that has a folder in the Languages folder.
 # A candidate may match another region of the same language (e.g. sv-FI -> sv-SE, en -> en-US).
 # Falls back to en-US if no candidate matches
 function Resolve-UILanguage {
@@ -81,7 +91,7 @@ function Resolve-UILanguage {
         [string[]]$Candidates
     )
 
-    $Available = @(Get-ChildItem -Path $BaseDirectory -Directory |
+    $Available = @(Get-ChildItem -Path $BaseDirectory -Directory -ErrorAction SilentlyContinue |
         Where-Object { Test-Path (Join-Path $_.FullName "PS-IPConfig.psd1") } |
         ForEach-Object { $_.Name })
 
@@ -202,7 +212,7 @@ function Format-AddressText {
     return "$($Info.IPAddress)"
 }
 
-# Converts DHCP status ($true/$false/$null) to a type ("DHCP"/"Statisk"/"-")
+# Converts DHCP status ($true/$false/$null) to a type ("DHCP"/"Static"/"-")
 function Format-DHCPText {
     param(
         [Parameter(Mandatory=$false, Position=0)]
@@ -523,6 +533,22 @@ function Get-ColumnLabel {
     return $Property
 }
 
+# Formats a count with the singular or plural text from the language file, e.g. "1 entry" or "3 entries"
+# $Noun is the start of the text keys: "Favorite" uses FavoriteCountOne and FavoriteCountMany
+function Format-Count {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [int]$Count,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [ValidateSet("Favorite", "History")]
+        [string]$Noun
+    )
+
+    if ($Count -eq 1) { return $UIText["$($Noun)CountOne"] }
+    return ($UIText["$($Noun)CountMany"] -f $Count)
+}
+
 # Lets the user choose from a menu. Q/q cancels
 # Returns the chosen object, "D" if "Done" was chosen, the letter of an extra option (e.g. "M") or "Q" if the user cancelled
 function Read-UserChoice {
@@ -809,7 +835,7 @@ function Get-FavoriteMenuList {
             [PSCustomObject]@{
                 Name = "$GroupName >"
                 Type = $UIText.TypeGroup
-                Address = if ($Count -eq 1) { $UIText.GroupCountOne } else { $UIText.GroupCountMany -f $Count }
+                Address = Format-Count $Count "Favorite"
                 Gateway = ""
                 DNS = ""
                 Source = "Group"
@@ -1246,7 +1272,7 @@ function Remove-HistoryEntry {
         $Choice = Read-HistoryChoice $History $Favorites -Title $UIText.ChooseEntryToRemove -ExtraOptions $ExtraOptions
 
         if ($Choice -is [string]) {
-            if ($Choice -eq "A" -and (Read-YesNo ($UIText.ConfirmRemoveAllHistory -f $History.Count))) {
+            if ($Choice -eq "A" -and (Read-YesNo ($UIText.ConfirmRemoveAllHistory -f (Format-Count $History.Count "History")))) {
                 $Global:ConfigData.History = @()
                 Save-ConfigData
                 Write-Notice $UIText.HistoryCleared -ForegroundColor Green
@@ -1521,7 +1547,7 @@ function Show-ManageMenu {
         $FavoriteCount = @(Get-ConfigList Favorites).Count
         $HistoryCount = @(Get-ConfigList History).Count
 
-        Write-Host ("`n" + ($UIText.ManageSummary -f $AdapterCount, $FavoriteCount, $HistoryCount)) -ForegroundColor Cyan
+        Write-Host ("`n" + ($UIText.ManageSummary -f $AdapterCount, $FavoriteCount, (Format-Count $HistoryCount "History"))) -ForegroundColor Cyan
 
         $ConfigChoice = Read-UserChoice $ConfigOptions -Title $UIText.ChooseAction -DisplayProperties @("Option") -QuitText $UIText.Back
 
@@ -1616,7 +1642,7 @@ function Select-AdapterConfig {
         $ExtraOptions = [ordered]@{}
         if (-not $CurrentGroup) {
             $ExtraOptions["N"] = $UIText.EnterManualIP
-            if ($History.Count -gt 0) { $ExtraOptions["H"] = $UIText.ChooseFromHistory -f $History.Count }
+            if ($History.Count -gt 0) { $ExtraOptions["H"] = $UIText.ChooseFromHistory -f (Format-Count $History.Count "History") }
         }
 
         $ChoiceTitle = if ($CurrentGroup) { $UIText.ChooseFavoriteInGroup -f $CurrentGroup } else { $UIText.ChooseFavorite }
@@ -1887,9 +1913,16 @@ function Start-MainMenu {
 
 ## Main
 
-# User interface language and texts (see the language folders, e.g. en-US\PS-IPConfig.psd1)
-$UILanguage = Resolve-UILanguage -BaseDirectory $ScriptPath -Candidates @($Language, (Get-ConfigLanguage), $PSUICulture)
-$UIText = Import-UIText -BaseDirectory $ScriptPath -Language $UILanguage
+# User interface language and texts (see the language folders, e.g. Languages\en-US\PS-IPConfig.psd1)
+# The English texts are always needed (they are also used for texts missing in other languages)
+if (-not (Test-Path (Join-Path $LanguagePath "en-US\PS-IPConfig.psd1"))) {
+    Write-Host "The language files are missing ($LanguagePath\en-US\PS-IPConfig.psd1)." -ForegroundColor Red
+    Write-Host "Run Install-PSIPConfig.cmd again, or download the Languages folder from https://github.com/martin-lindelow/PS-IPConfig" -ForegroundColor Red
+    Read-Host "Press [Enter] to quit" | Out-Null
+    exit 1
+}
+$UILanguage = Resolve-UILanguage -BaseDirectory $LanguagePath -Candidates @($Language, (Get-ConfigLanguage), $PSUICulture)
+$UIText = Import-UIText -BaseDirectory $LanguagePath -Language $UILanguage
 if ($Language -and ($Language -split '-')[0] -ne ($UILanguage -split '-')[0]) {
     Write-Warning ($UIText.LanguageNotFound -f $Language, $UILanguage)
 }
@@ -1915,7 +1948,7 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 }
 
 # Window title (may be unavailable in some hosts, e.g. remoting)
-try { $Host.UI.RawUI.WindowTitle = $UIText.WindowTitle } catch { }
+try { $Host.UI.RawUI.WindowTitle = $UIText.WindowTitle -f $ScriptVersion } catch { }
 
 # Load the configuration (starts the wizard if it does not exist)
 Import-ConfigData

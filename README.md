@@ -15,7 +15,8 @@ The script is made for anyone who changes networks often, for example when conne
 - **Wizard**: if the configuration file is missing, a wizard guides you through creating it on first start.
 - **Validation**: IP addresses, subnet masks and gateway (must be in the same subnet as the IP address) are checked before anything is saved.
 - **Restarts as administrator**: when started without admin rights, the script restarts itself through UAC.
-- **Languages**: English and Swedish. The language follows Windows by default and can be chosen with `-Language` or in `Config.json`.
+- **Languages**: English and Swedish, more can be added. The language follows Windows by default and can be chosen in the installer, with `-Language` or in `Config.json`.
+- **Installer**: one file that downloads the script and the languages you choose, and creates shortcuts.
 
 ## Requirements
 
@@ -25,22 +26,40 @@ The script is made for anyone who changes networks often, for example when conne
 
 ## Installation
 
-1. Download or clone the repository to any folder, e.g. `C:\Script\PS-IPConfig`.
-2. If the file was downloaded from the internet, Windows may block it. Unblock it with:
+1. Download the installer **[Install-PSIPConfig.cmd](https://github.com/martin-lindelow/PS-IPConfig/releases/latest/download/Install-PSIPConfig.cmd)** from the latest release.
+2. Move it to the folder where you want PS-IPConfig, e.g. `C:\Tools\PS-IPConfig`.
+3. Double-click it. If Windows shows *Windows protected your PC*, choose **More info** and **Run anyway**.
 
-   ```powershell
-   Unblock-File .\PS-IPConfig.ps1
-   ```
+The installer:
+
+- downloads the latest version of the script, with English;
+- lists the other available languages and suggests your Windows display language. If your language is missing, it shows how you can add it (see *Adding a language*);
+- asks which language to use, if you installed more than one;
+- creates a **PS-IPConfig** shortcut in the folder, and if you want in the Start menu and on the desktop. The shortcut starts the script as administrator.
+
+No administrator rights are needed to install, unless the folder requires it (e.g. `C:\Program Files`).
+
+**Update or add languages**: run `Install-PSIPConfig.cmd` again. `Config.json` (your adapters, favorites and history) is never changed. Existing shortcuts in the Start menu and on the desktop are updated.
+
+**Uninstall**: delete the folder and the shortcuts.
+
+### Manual installation
+
+Download or clone the repository. The script needs the `Languages` folder next to it (at least `Languages\en-US`). If the files were downloaded from the internet, Windows may block them. Unblock them with:
+
+```powershell
+Get-ChildItem -Recurse | Unblock-File
+```
 
 ## Usage
 
-Right-click `PS-IPConfig.ps1` and choose **Run with PowerShell**, or start it from a PowerShell prompt:
+Start the script with the **PS-IPConfig** shortcut, or from a PowerShell prompt:
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1
 ```
 
-Tip: create a shortcut with the target above (including the full path) to start the script with a double-click.
+The script needs administrator rights. If it is started without them, it restarts itself through UAC.
 
 ### Parameters
 
@@ -55,13 +74,13 @@ powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1 -NoClear
 
 ### Language
 
-The user interface is available in English (`en-US`) and Swedish (`sv-SE`). The language is chosen in this order:
+The user interface is available in English (`en-US`) and Swedish (`sv-SE`). The language files are in the `Languages` folder, one folder per language. The language is chosen in this order:
 
-1. The `-Language` parameter.
+1. The `-Language` parameter (the installer adds it to the shortcut if you choose another language than your Windows display language).
 2. `"Language"` in `Config.json`, e.g. `"Language": "sv-SE"`.
 3. The Windows display language.
 
-A language matches other regions of the same language too (e.g. `sv-FI` uses `sv-SE`). If no language matches, English is used.
+A language matches other regions of the same language too (e.g. `sv-FI` uses `sv-SE`). If no language matches, English is used. Texts that are missing in a language are shown in English.
 
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1 -Language sv-SE
@@ -69,7 +88,15 @@ powershell.exe -ExecutionPolicy Bypass -File .\PS-IPConfig.ps1 -Language sv-SE
 
 Menu letters (`Q`, `M`, `N`, `H`, `A`) and yes/no answers (`Y`/`N`) are the same in all languages.
 
-To add a language, copy `en-US\PS-IPConfig.psd1` to a folder named after the language (e.g. `de-DE\PS-IPConfig.psd1`) and translate the texts. Keep `{0}`, `{1}` ... as they are, they are replaced with values. Save the file as UTF-8 with BOM. The tests check that all language files have the same keys and placeholders.
+### Adding a language
+
+Translations are very welcome as pull requests!
+
+1. Copy `Languages\en-US\PS-IPConfig.psd1` to a folder named after the language, e.g. `Languages\de-DE\PS-IPConfig.psd1`. Use the code that Windows uses for the language (`Get-Culture` or `$PSUICulture` shows it).
+2. Translate the texts between the quotes. Keep `{0}`, `{1}` ... as they are, they are replaced with values. Do not change the names to the left of `=`.
+3. Save the file as UTF-8 with BOM.
+4. Try it with `-Language de-DE`, and run the tests (see *Tests*). They check that all language files have the same texts and placeholders.
+5. Open a pull request. When it is merged into `main`, the installer offers the language right away, no new release needed.
 
 ### First start
 
@@ -297,7 +324,10 @@ To start over, delete `Config.json` and the wizard starts on the next run.
 
 | Problem | Solution |
 |---------|----------|
+| *"Windows protected your PC"* when starting the installer | Windows warns about files downloaded from the internet. Choose **More info** and **Run anyway**. |
+| *"Could not find a release of PS-IPConfig on GitHub"* | The installer could not reach GitHub. Check the internet connection (and proxy), and try again. |
 | *"...cannot be loaded because running scripts is disabled on this system"* | Start with `-ExecutionPolicy Bypass` (see Usage) or run `Unblock-File` on the script. |
+| *"The language files are missing"* | The `Languages` folder is missing next to the script. Run the installer again. |
 | An adapter is shown as *(missing or disabled)* and cannot be chosen | The adapter is disabled, renamed, removed or not connected (e.g. a USB adapter). Enable it, or remove it and add it again with `M`. |
 | *"Error loading the configuration"* | `Config.json` contains invalid JSON. Fix the file or delete it to run the wizard again. |
 | Non-ASCII characters (e.g. å, ä, ö) are shown incorrectly | Save the script and `Config.json` as UTF-8 with BOM if you edit them in another editor. |
@@ -313,6 +343,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Test-PSIPConfig.
 ```powershell
 pwsh.exe -NoProfile -File .\Tests\Test-PSIPConfig.ps1
 ```
+
+`Tests\Test-Installer.ps1` tests `Install-PSIPConfig.cmd` in a temporary folder. GitHub is mocked, so nothing is downloaded.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Test-Installer.ps1
+```
+
+## Releases
+
+New versions are published as GitHub releases. The routine is described in [RELEASING.md](RELEASING.md).
 
 ## License
 
