@@ -874,7 +874,7 @@ function Get-ConfigList {
 }
 
 # Funktion för att ladda data från config
-function Load-ConfigData {
+function Import-ConfigData {
     # Kontrollera om config filen finns
     # Om config filen inte finns starta wizard
     if (-not (Test-Path $ConfigFile)) {
@@ -1420,7 +1420,7 @@ function Remove-Favorite {
 }
 
 # Hanteringsmenyn (nås med M från startsidan)
-function Manage-Configuration {
+function Show-ManageMenu {
     $ConfigOptions = @(
         [PSCustomObject]@{ Alternativ = "Lägg till nätverkskort"; Action = "AddAdapter" }
         [PSCustomObject]@{ Alternativ = "Radera nätverkskort"; Action = "RemoveAdapter" }
@@ -1497,35 +1497,36 @@ function Select-ConfiguredAdapter {
     return $AvailableAdapters[$AdapterChoice.Index]
 }
 
-# Funktion som låter användaren välja favorit/historik för ett kort och tillämpar den
-function Apply-Configuration {
+# Funktion som låter användaren välja vad som ska sättas på ett kort: en favorit (även i en grupp),
+# manuell IP (N) eller en post ur historiken (H)
+# Returnerar ett objekt med Config, Name och OfferSave (historikpost som ännu inte är favorit),
+# eller $null om användaren går tillbaka till startsidan
+function Select-AdapterConfig {
     param(
         # Kortet som valts på startsidan (objekt med Name och Alias)
         [Parameter(Mandatory=$true, Position=0)]
-        [psobject]$SelectedAdapter
+        [psobject]$Adapter
     )
 
     $Favorites = @(Get-ConfigList Favorites)
     $History = @(Get-ConfigList History)
 
     # Egen skärm för kortet, med kortets aktuella IP markerad i statusen
-    $Title = "Konfigurera $($SelectedAdapter.Alias)"
-    if ($SelectedAdapter.Alias -ne $SelectedAdapter.Name) { $Title += " ($($SelectedAdapter.Name))" }
+    $Title = "Konfigurera $($Adapter.Alias)"
+    if ($Adapter.Alias -ne $Adapter.Name) { $Title += " ($($Adapter.Name))" }
 
-    # 2. Välj konfiguration. Loopen gör att Q i historikmenyn går tillbaka till favoritlistan
-    $FromHistory = $false
-    $SaveableHistory = $false
-    $SelectedConfig = $null
+    # Loopen gör att Q i en grupp eller i historiken, och Nej vid IP-konflikt, går tillbaka till listan
     # Aktuell favoritgrupp ("" = översta nivån)
     $CurrentGroup = ""
     do {
+        $Selection = $null
         $ScreenTitle = if ($CurrentGroup) { "$Title > $CurrentGroup" } else { $Title }
-        Write-Title $ScreenTitle -TitleColor "Cyan" -HighlightAdapter $SelectedAdapter.Name
+        Write-Title $ScreenTitle -TitleColor "Cyan" -HighlightAdapter $Adapter.Name
         $InterfaceInfo = Get-NetworkInterfaceInfo
 
         # Favoriterna (och grupperna på översta nivån):
         # grön = kortets nuvarande inställning, röd = IP-adressen används av ett annat kort
-        $ChoiceList = @(Get-FavoriteMenuList $Favorites -Group $CurrentGroup -InterfaceInfo $InterfaceInfo -AdapterName $SelectedAdapter.Name)
+        $ChoiceList = @(Get-FavoriteMenuList $Favorites -Group $CurrentGroup -InterfaceInfo $InterfaceInfo -AdapterName $Adapter.Name)
 
         # N och H finns på översta nivån, H bara när det finns historik
         $ExtraOptions = [ordered]@{}
@@ -1535,87 +1536,101 @@ function Apply-Configuration {
         }
 
         $ChoiceTitle = if ($CurrentGroup) { "Välj favorit i $CurrentGroup" } else { "Välj favorit" }
-        $ConfigChoice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
+        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
 
-        # Q i en grupp: tillbaka till översta nivån
-        if ($CurrentGroup -and $ConfigChoice -is [string]) {
+        if ($Choice -isnot [string]) {
+            if ($Choice.Source -eq "Group") {
+                # En grupp valdes: visa dess favoriter
+                $CurrentGroup = $Choice.Group
+                continue
+            }
+            $Selection = [PSCustomObject]@{ Config = $Favorites[$Choice.Index]; Name = $Choice.Namn; OfferSave = $false }
+        }
+        elseif ($CurrentGroup) {
+            # Q i en grupp: tillbaka till översta nivån
             $CurrentGroup = ""
             continue
         }
-
-        # En grupp valdes: visa dess favoriter
-        if ($ConfigChoice -isnot [string] -and $ConfigChoice.Source -eq "Group") {
-            $CurrentGroup = $ConfigChoice.Group
-            continue
+        elseif ($Choice -eq "N") {
+            # Manuell inmatning: sparas i historiken när den tillämpats. Q vid IP-adressen går tillbaka till startsidan
+            Write-Host "`nAnge inställningar för '$($Adapter.Alias)'." -ForegroundColor Cyan
+            $Config = Read-StaticConfig
+            if (-not $Config) { return $null }
+            $Selection = [PSCustomObject]@{ Config = $Config; Name = "Manuell IP $($Config.IPAddress)"; OfferSave = $false }
         }
+        elseif ($Choice -eq "H") {
+            Write-Title "IP-historik för $($Adapter.Alias)" -TitleColor "Cyan" -HighlightAdapter $Adapter.Name
+            $HistoryChoice = Read-HistoryChoice $History $Favorites -Title "Välj tidigare IP-inställning" -InterfaceInfo $InterfaceInfo -AdapterName $Adapter.Name
 
-        if ($ConfigChoice -is [string]) {
-            switch ($ConfigChoice) {
-                # Manuell inmatning: sparas i historiken när den tillämpats
-                "N" {
-                    Write-Host "`nAnge inställningar för '$($SelectedAdapter.Alias)'." -ForegroundColor Cyan
-                    $SelectedConfig = Read-StaticConfig
-                    if (-not $SelectedConfig) { return }
-                    $ConfigName = "Manuell IP $($SelectedConfig.IPAddress)"
-                }
+            # Q: tillbaka till favoritlistan
+            if ($HistoryChoice -is [string]) { continue }
 
-                # Historikmenyn
-                "H" {
-                    Write-Title "IP-historik för $($SelectedAdapter.Alias)" -TitleColor "Cyan" -HighlightAdapter $SelectedAdapter.Name
-                    $HistoryChoice = Read-HistoryChoice $History $Favorites -Title "Välj tidigare IP-inställning" -InterfaceInfo $InterfaceInfo -AdapterName $SelectedAdapter.Name
-
-                    # Q: tillbaka till favoritlistan
-                    if ($HistoryChoice -isnot [string]) {
-                        $SelectedConfig = $History[$HistoryChoice.Index]
-                        $ConfigName = $HistoryChoice.Namn
-                        $FromHistory = $true
-                        # Frågan om att spara som favorit behövs bara om posten inte redan är en favorit
-                        $SaveableHistory = (-not $HistoryChoice.Favorit)
-                    }
-                }
-
-                # Q: tillbaka till startsidan
-                default { return }
-            }
+            # Frågan om att spara som favorit behövs bara om posten inte redan är en favorit
+            $Selection = [PSCustomObject]@{ Config = $History[$HistoryChoice.Index]; Name = $HistoryChoice.Namn; OfferSave = (-not $HistoryChoice.Favorit) }
         }
         else {
-            $SelectedConfig = $Favorites[$ConfigChoice.Index]
-            $ConfigName = $ConfigChoice.Namn
+            # Q: tillbaka till startsidan
+            return $null
         }
 
-        # Varna om IP-adressen redan används av ett annat kort (läses om, inmatningen kan ha tagit tid)
-        if ($SelectedConfig -and $SelectedConfig.Type -eq "Static") {
-            $ConflictName = Get-IPConflictAdapter $SelectedConfig.IPAddress (Get-NetworkInterfaceInfo) $SelectedAdapter.Name
-            if ($ConflictName) {
-                Write-Host "`nIP-adressen $($SelectedConfig.IPAddress) används redan av kortet '$(Get-AdapterDisplayName $ConflictName)'." -ForegroundColor Red
-                if (-not (Read-YesNo "Vill du ändå använda den på '$($SelectedAdapter.Alias)'?")) {
-                    # Tillbaka till favoritlistan
-                    $SelectedConfig = $null
-                    $FromHistory = $false
-                    $SaveableHistory = $false
-                }
-            }
-        }
-    } while (-not $SelectedConfig)
+        # Nej vid IP-konflikt: tillbaka till listan
+        if (-not (Confirm-NoIPConflict $Selection.Config $Adapter)) { $Selection = $null }
+    } while (-not $Selection)
 
-    # 3. Tillämpa konfiguration (använder det tekniska namnet, inte aliaset)
-    Write-Host "`nTillämpar: $ConfigName på $($SelectedAdapter.Alias)..." -ForegroundColor Yellow
+    return $Selection
+}
 
+# Funktion som varnar om en statisk IP-adress redan används av ett annat kort och frågar om den ska användas ändå
+# Returnerar $true om konfigurationen kan tillämpas
+function Confirm-NoIPConflict {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Config,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [psobject]$Adapter
+    )
+
+    if ($Config.Type -ne "Static") { return $true }
+
+    # Läses om, eftersom inmatningen kan ha tagit tid
+    $ConflictName = Get-IPConflictAdapter $Config.IPAddress (Get-NetworkInterfaceInfo) $Adapter.Name
+    if (-not $ConflictName) { return $true }
+
+    Write-Host "`nIP-adressen $($Config.IPAddress) används redan av kortet '$(Get-AdapterDisplayName $ConflictName)'." -ForegroundColor Red
+    return (Read-YesNo "Vill du ändå använda den på '$($Adapter.Alias)'?")
+}
+
+# Funktion som tillämpar en vald konfiguration (från Select-AdapterConfig) på ett kort, sparar statisk IP i
+# historiken och visar resultatet. Vid fel väntar skriptet på Enter, annars blir det en kort paus
+function Invoke-AdapterConfig {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Adapter,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [psobject]$Selection
+    )
+
+    $Config = $Selection.Config
+    Write-Host "`nTillämpar: $($Selection.Name) på $($Adapter.Alias)..." -ForegroundColor Yellow
+
+    # Korten ställs in med det tekniska namnet, inte aliaset
     $Failed = $false
     $ResultText = ""
     try {
-        if ($SelectedConfig.Type -eq "DHCP") {
-            Set-DHCP -AdapterName $SelectedAdapter.Name
+        if ($Config.Type -eq "DHCP") {
+            Set-DHCP -AdapterName $Adapter.Name
             $ResultText = "Inställningarna har tillämpats. IP-adress erhålls via DHCP."
         }
-        elseif ($SelectedConfig.Type -eq "Static") {
+        elseif ($Config.Type -eq "Static") {
             # Splatting används för att slippa radfortsättning med backtick
             $StaticParams = @{
-                AdapterName = $SelectedAdapter.Name
-                IPAddress = $SelectedConfig.IPAddress
-                SubnetMask = $SelectedConfig.SubnetMask
-                Gateway = $SelectedConfig.Gateway
-                DNSServer = $SelectedConfig.DNSServer
+                AdapterName = $Adapter.Name
+                IPAddress = $Config.IPAddress
+                SubnetMask = $Config.SubnetMask
+                Gateway = $Config.Gateway
+                DNSServer = $Config.DNSServer
             }
             Set-StaticIP @StaticParams
             $ResultText = "Inställningarna har tillämpats. Kortet har nu statisk IP."
@@ -1623,16 +1638,16 @@ function Apply-Configuration {
             # Spara det som just satts i historiken (en redan sparad identisk post flyttas först)
             Add-HistoryEntry ([PSCustomObject]@{
                 Type = "Static"
-                IPAddress = $SelectedConfig.IPAddress
-                SubnetMask = $SelectedConfig.SubnetMask
-                Gateway = $SelectedConfig.Gateway
-                DNSServer = $SelectedConfig.DNSServer
-                Adapter = $SelectedAdapter.Name
+                IPAddress = $Config.IPAddress
+                SubnetMask = $Config.SubnetMask
+                Gateway = $Config.Gateway
+                DNSServer = $Config.DNSServer
+                Adapter = $Adapter.Name
                 Timestamp = (Get-Date).ToString("yyyy-MM-dd HH:mm")
             })
         }
         else {
-            Write-Host "`nOkänd konfigurationstyp: '$($SelectedConfig.Type)'." -ForegroundColor Red
+            Write-Host "`nOkänd konfigurationstyp: '$($Config.Type)'." -ForegroundColor Red
             $Failed = $true
         }
     }
@@ -1643,16 +1658,16 @@ function Apply-Configuration {
     }
 
     # Visa kortets inställning efter ändringen (även vid fel, så att man ser läget)
-    Write-IPStatus -HighlightAdapter $SelectedAdapter.Name -OnlyHighlighted
-    if ($SelectedConfig.Type -eq "DHCP") {
+    Write-IPStatus -HighlightAdapter $Adapter.Name -OnlyHighlighted
+    if ($Config.Type -eq "DHCP") {
         Write-Host "Det kan ta några sekunder innan kortet får en adress från DHCP-servern." -ForegroundColor DarkGray
     }
 
     # Erbjud att spara en IP från historiken som favorit så att den finns kvar permanent
     # (en manuellt inmatad IP hamnar i historiken och kan sparas därifrån senare)
-    if (-not $Failed -and $FromHistory -and $SaveableHistory) {
+    if (-not $Failed -and $Selection.OfferSave) {
         if (Read-YesNo "`nVill du spara inställningen som favorit?") {
-            Save-HistoryAsFavorite $SelectedConfig
+            Save-HistoryAsFavorite $Config
         }
     }
 
@@ -1664,7 +1679,6 @@ function Apply-Configuration {
         Write-Notice "`n$ResultText" -ForegroundColor Green -SleepTime 2
     }
 }
-
 # Funktion som tar bort IPv4-adresser och default gateway från ett nätverkskort
 function Clear-IPv4Config {
     param(
@@ -1778,10 +1792,11 @@ function Start-MainMenu {
 
         if ($Choice -is [string]) {
             if ($Choice -eq "Q") { return }
-            if ($Choice -eq "M") { Manage-Configuration }
+            if ($Choice -eq "M") { Show-ManageMenu }
         }
         else {
-            Apply-Configuration $Choice
+            $Selection = Select-AdapterConfig $Choice
+            if ($Selection) { Invoke-AdapterConfig $Choice $Selection }
         }
     } while ($true)
 }
@@ -1811,7 +1826,7 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 try { $Host.UI.RawUI.WindowTitle = "PS-IPConfig (Administratör)" } catch { }
 
 # Ladda konfigurationen (Starta Wizard om den inte finns)
-Load-ConfigData
+Import-ConfigData
 
 # Visa startsidan tills användaren väljer Q
 Start-MainMenu
