@@ -1,5 +1,6 @@
-﻿# Testar PS-IPConfig.ps1 utan att ändra några riktiga nätverksinställningar (alla Net-cmdlets och Read-Host är mockade).
-# Kör: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Test-PSIPConfig.ps1
+﻿# Tests PS-IPConfig.ps1 without changing any real network settings (all Net cmdlets and Read-Host are mocked).
+# The tests use the English texts (the default language); the Swedish texts are checked in the [Language] section.
+# Run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tests\Test-PSIPConfig.ps1
 param([string]$ScriptFile = (Join-Path $PSScriptRoot "..\PS-IPConfig.ps1"))
 $ErrorActionPreference = "Stop"
 $TestDir = Join-Path $env:TEMP ("psipconfig-test-" + [guid]::NewGuid())
@@ -23,253 +24,256 @@ function Run { param([string[]]$Inputs, [scriptblock]$Block)
 
 Write-Output "PowerShell $($PSVersionTable.PSVersion)"
 
-Write-Output "`n[Validering]"
-Assert "Giltig IP" { Test-IPv4Address "192.168.1.10" }
-Assert "Ogiltig IP 256" { -not (Test-IPv4Address "192.168.1.256") }
-Assert "Ogiltig IP kort" { -not (Test-IPv4Address "10.1") }
-Assert "Ogiltig IP text" { -not (Test-IPv4Address "abc") }
+Write-Output "`n[Validation]"
+Assert "Valid IP" { Test-IPv4Address "192.168.1.10" }
+Assert "Invalid IP 256" { -not (Test-IPv4Address "192.168.1.256") }
+Assert "Invalid IP too short" { -not (Test-IPv4Address "10.1") }
+Assert "Invalid IP text" { -not (Test-IPv4Address "abc") }
 Assert "Mask /24" { (Convert-MaskToPrefix "255.255.255.0") -eq 24 }
 Assert "Mask /32" { (Convert-MaskToPrefix "255.255.255.255") -eq 32 }
 Assert "Mask /17" { (Convert-MaskToPrefix "255.255.128.0") -eq 17 }
-Assert "Icke sammanhängande mask" { $null -eq (Convert-MaskToPrefix "255.0.255.0") }
-Assert "Samma subnät" { Test-SameSubnet "10.0.0.5" "10.0.0.1" "255.255.255.0" }
-Assert "Olika subnät" { -not (Test-SameSubnet "10.0.0.5" "10.0.1.1" "255.255.255.0") }
+Assert "Non-contiguous mask" { $null -eq (Convert-MaskToPrefix "255.0.255.0") }
+Assert "Same subnet" { Test-SameSubnet "10.0.0.5" "10.0.0.1" "255.255.255.0" }
+Assert "Different subnet" { -not (Test-SameSubnet "10.0.0.5" "10.0.1.1" "255.255.255.0") }
 Assert "Remove-ArrayItemAt" { (@(Remove-ArrayItemAt @("a","b","c") 1) -join "") -eq "ac" }
-Assert "Remove-ArrayItemAt sista" { @(Remove-ArrayItemAt @("a") 0).Count -eq 0 }
+Assert "Remove-ArrayItemAt last item" { @(Remove-ArrayItemAt @("a") 0).Count -eq 0 }
 
-Write-Output "`n[Inmatning]"
-$Objs = @([PSCustomObject]@{ A = "ett" }, [PSCustomObject]@{ A = "två" })
-Assert "Val med felaktig inmatning först" { (Run @("x", "5", " 2 ") { Read-UserChoice $Objs -DisplayProperties @("A") }).A -eq "två" }
-Assert "Q avbryter (gemener)" { (Run @("q") { Read-UserChoice $Objs -DisplayProperties @("A") }) -eq "Q" }
-Assert "0 = Klar när ShowDone" { (Run @("0") { Read-UserChoice $Objs -DisplayProperties @("A") -ShowDone $true }) -eq "D" }
-Assert "0 ogiltigt utan ShowDone" { (Run @("0", "1") { Read-UserChoice $Objs -DisplayProperties @("A") }).A -eq "ett" }
-Assert "Standardvärde vid blanksteg" { (Run @("   ") { Read-RequiredInput "x" -DefaultValue "def" }) -eq "def" }
-Assert "Read-YesNo j" { Run @("x", " j ") { Read-YesNo "?" } }
-Assert "DNS-lista" { (Run @("1.1.1.1,8.8.8.8") { Read-IPv4Input "dns" -DefaultValue "8.8.8.8" -AllowList }) -eq "1.1.1.1, 8.8.8.8" }
-Assert "DNS-lista med fel" { (Run @("1.1.1.1, nej", "9.9.9.9") { Read-IPv4Input "dns" -AllowList }) -eq "9.9.9.9" }
-Assert "Ogiltig mask avvisas" { (Run @("255.0.255.0", "") { Read-IPv4Input "m" -DefaultValue "255.255.255.0" -IsMask }) -eq "255.255.255.0" }
+Write-Output "`n[Input]"
+$Objs = @([PSCustomObject]@{ A = "one" }, [PSCustomObject]@{ A = "två" })
+Assert "Choice after invalid input" { (Run @("x", "5", " 2 ") { Read-UserChoice $Objs -DisplayProperties @("A") }).A -eq "två" }
+Assert "Q cancels (lower case)" { (Run @("q") { Read-UserChoice $Objs -DisplayProperties @("A") }) -eq "Q" }
+Assert "0 = Done with ShowDone" { (Run @("0") { Read-UserChoice $Objs -DisplayProperties @("A") -ShowDone $true }) -eq "D" }
+Assert "0 invalid without ShowDone" { (Run @("0", "1") { Read-UserChoice $Objs -DisplayProperties @("A") }).A -eq "one" }
+Assert "Default value on whitespace" { (Run @("   ") { Read-RequiredInput "x" -DefaultValue "def" }) -eq "def" }
+Assert "Read-YesNo y" { Run @("x", " y ") { Read-YesNo "?" } }
+Assert "Read-YesNo: J does not count as yes" { -not (Run @("j", "n") { Read-YesNo "?" }) }
+Assert "DNS list" { (Run @("1.1.1.1,8.8.8.8") { Read-IPv4Input "dns" -DefaultValue "8.8.8.8" -AllowList }) -eq "1.1.1.1, 8.8.8.8" }
+Assert "DNS list with error" { (Run @("1.1.1.1, no", "9.9.9.9") { Read-IPv4Input "dns" -AllowList }) -eq "9.9.9.9" }
+Assert "Invalid mask is rejected" { (Run @("255.0.255.0", "") { Read-IPv4Input "m" -DefaultValue "255.255.255.0" -IsMask }) -eq "255.255.255.0" }
 
-Write-Output "`n[Wizard / config-fil]"
+Write-Output "`n[Wizard / config file]"
 New-NetMock "Ethernet" -Dhcp "Enabled" -IP "10.0.0.50"
 New-NetMock "Wi-Fi" -Dhcp "Enabled" -IP "192.168.48.20"
-# Ethernet (alias Kontor), Klar, Ja till exempel
-Run @("1", "Kontor", "0", "J") { Import-ConfigData } | Out-Null
-Assert "Wizard skapade fil" { Test-Path $TestConfig }
-Assert "Wizard: 1 kort med alias" { @($Global:ConfigData.NetworkAdapters).Count -eq 1 -and $Global:ConfigData.NetworkAdapters[0].Alias -eq "Kontor" }
-Assert "Wizard: 2 favoriter" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 2 }
+# Ethernet (alias Kontor), Done, Yes to the example
+Run @("1", "Kontor", "0", "Y") { Import-ConfigData } | Out-Null
+Assert "Wizard created the file" { Test-Path $TestConfig }
+Assert "Wizard: 1 adapter with alias" { @($Global:ConfigData.NetworkAdapters).Count -eq 1 -and $Global:ConfigData.NetworkAdapters[0].Alias -eq "Kontor" }
+Assert "Wizard: 2 favorites" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 2 }
 $Global:ConfigData = $null
 Import-ConfigData
-Assert "Inläsning efter wizard: kort är array" { @($Global:ConfigData.NetworkAdapters).Count -eq 1 }
-Assert "Klar utan valt kort kräver kort" { Run @("0", "2", "", "0", "N") { $c = Get-DefaultConfig; @($c.NetworkAdapters).Count -eq 1 -and $c.NetworkAdapters[0].Name -eq "Wi-Fi" } }
+Assert "Loading after wizard: adapters is an array" { @($Global:ConfigData.NetworkAdapters).Count -eq 1 }
+Assert "Done without a chosen adapter requires one" { Run @("0", "2", "", "0", "N") { $c = Get-DefaultConfig; @($c.NetworkAdapters).Count -eq 1 -and $c.NetworkAdapters[0].Name -eq "Wi-Fi" } }
 
-# Äldre config: enskilt objekt istället för array, saknar History
+# Older config: single object instead of array, no History
 Set-Content $TestConfig -Encoding UTF8 -Value '{ "NetworkAdapters": { "Name": "Ethernet", "Alias": "Kabel" }, "FavoriteConfigurations": { "Name": "Standard DHCP", "Type": "DHCP" } }'
 Import-ConfigData
-Assert "Äldre config får History" { $Global:ConfigData.PSObject.Properties.Name -contains "History" }
-Assert "Enskilt kort-objekt fungerar" { @($Global:ConfigData.NetworkAdapters | Where-Object { $_ }).Count -eq 1 }
+Assert "Older config gets History" { $Global:ConfigData.PSObject.Properties.Name -contains "History" }
+Assert "Single adapter object works" { @($Global:ConfigData.NetworkAdapters | Where-Object { $_ }).Count -eq 1 }
 
-Write-Output "`n[Favoriter]"
-# Statisk, ogiltig IP, giltig, mask standard, gateway fel subnät, gateway OK, två DNS, dubblettnamn, nytt namn med åäö, ingen grupp
+Write-Output "`n[Favorites]"
+# Static, invalid IP, valid, default mask, gateway in wrong subnet, gateway OK, two DNS, duplicate name, new name with non-ASCII characters, no group
 Run @("2", "999.1.1.1", "10.0.0.5", "", "192.168.1.1", "10.0.0.5", "10.0.0.1", "1.1.1.1, 8.8.8.8", "Standard DHCP", "Kontor Övre", "1") { Add-Favorite }
 $Fav = @($Global:ConfigData.FavoriteConfigurations)[-1]
-Assert "Favorit sparad" { $Fav.Name -eq "Kontor Övre" -and $Fav.IPAddress -eq "10.0.0.5" -and $Fav.Gateway -eq "10.0.0.1" -and $Fav.DNSServer -eq "1.1.1.1, 8.8.8.8" }
+Assert "Favorite saved" { $Fav.Name -eq "Kontor Övre" -and $Fav.IPAddress -eq "10.0.0.5" -and $Fav.Gateway -eq "10.0.0.1" -and $Fav.DNSServer -eq "1.1.1.1, 8.8.8.8" }
 $Global:ConfigData = $null; Import-ConfigData
-Assert "åäö överlever spara/läs" { @($Global:ConfigData.FavoriteConfigurations).Name -contains "Kontor Övre" }
+Assert "Non-ASCII characters survive save/load" { @($Global:ConfigData.FavoriteConfigurations).Name -contains "Kontor Övre" }
 Run @("2", "172.16.0.9", "255.255.0.0", "", "", "Utan GW", "1") { Add-Favorite }
-Assert "Favorit utan gateway" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Gateway -eq "" -and $f.SubnetMask -eq "255.255.0.0" -and $f.DNSServer -eq "8.8.8.8" }
+Assert "Favorite without gateway" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Gateway -eq "" -and $f.SubnetMask -eq "255.255.0.0" -and $f.DNSServer -eq "8.8.8.8" }
 Run @("1", "Bara DHCP", "1") { Add-Favorite }
-Assert "DHCP-favorit" { @($Global:ConfigData.FavoriteConfigurations)[-1].Type -eq "DHCP" }
-# Favoriter nu: Standard DHCP, Kontor Övre, Utan GW, Bara DHCP
+Assert "DHCP favorite" { @($Global:ConfigData.FavoriteConfigurations)[-1].Type -eq "DHCP" }
+# Favorites now: Standard DHCP, Kontor Övre, Utan GW, Bara DHCP
 Run @("4", "N") { Remove-Favorite }
-Assert "Radera avbryts vid N" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 4 }
-Run @("4", "J") { Remove-Favorite }
-Assert "Radera vid J" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 3 }
+Assert "Remove is cancelled on N" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 4 }
+Run @("4", "Y") { Remove-Favorite }
+Assert "Remove on Y" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 3 }
 
-Write-Output "`n[Tillämpa statisk IP]"
-# Ethernet är DHCP med adress i ActiveStore, men har en kvarglömd gateway i PersistentStore (verkligt scenario)
+Write-Output "`n[Apply static IP]"
+# Ethernet uses DHCP with an address in ActiveStore, but has a leftover gateway in PersistentStore (real scenario)
 New-NetMock "Ethernet" -Dhcp "Enabled" -IP "10.0.0.50"
 [void]$Global:Net["Ethernet"].Routes.Add(@{ NextHop = "192.168.1.1"; Store = "PersistentStore" })
 $Global:Calls.Clear()
 Run @("1", "2", "q") { Start-MainMenu }
 $E = $Global:Net["Ethernet"]
-Assert "DHCP avstängt" { $E.Dhcp -eq "Disabled" }
-Assert "Kvarglömd persistent gateway borttagen" { $Global:Calls -contains "Remove-NetRoute Ethernet 192.168.1.1 PersistentStore" }
-Assert "Ny IP satt /24 med gateway" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
-Assert "Gammal DHCP-adress borta" { -not (@($E.Addresses) | Where-Object { $_.IP -eq "10.0.0.50" }) }
-Assert "Två DNS satta" { ($E.Dns -join "|") -eq "1.1.1.1|8.8.8.8" }
-Assert "Historik har 1 post" { @($Global:ConfigData.History).Count -eq 1 }
+Assert "DHCP disabled" { $E.Dhcp -eq "Disabled" }
+Assert "Leftover persistent gateway removed" { $Global:Calls -contains "Remove-NetRoute Ethernet 192.168.1.1 PersistentStore" }
+Assert "New IP set /24 with gateway" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
+Assert "Old DHCP address gone" { -not (@($E.Addresses) | Where-Object { $_.IP -eq "10.0.0.50" }) }
+Assert "Two DNS servers set" { ($E.Dns -join "|") -eq "1.1.1.1|8.8.8.8" }
+Assert "History has 1 entry" { @($Global:ConfigData.History).Count -eq 1 }
 
-# Tillämpa samma igen: gateway finns nu i båda lagren och måste rensas
+# Apply the same again: the gateway now exists in both stores and must be cleared
 $Global:Calls.Clear()
 Run @("1", "2", "q") { Start-MainMenu }
-Assert "Upprepad statisk lyckas" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
-Assert "Ingen dubblett i historiken" { @($Global:ConfigData.History).Count -eq 1 }
-Assert "Historikpost som är favorit visar favoritens namn" { $h = @(Get-HistoryDisplayList @($Global:ConfigData.History) @($Global:ConfigData.FavoriteConfigurations)); $h.Count -eq 1 -and $h[0].Favorit -eq "Kontor Övre" -and $h[0]."Senast använd" }
+Assert "Repeated static succeeds" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
+Assert "No duplicate in the history" { @($Global:ConfigData.History).Count -eq 1 }
+Assert "History entry that is a favorite shows the favorite's name" { $h = @(Get-HistoryDisplayList @($Global:ConfigData.History) @($Global:ConfigData.FavoriteConfigurations)); $h.Count -eq 1 -and $h[0].Favorite -eq "Kontor Övre" -and $h[0].LastUsed }
 
-Write-Output "`n[IP-status och aktiv konfiguration]"
+Write-Output "`n[IP status and active configuration]"
 $Info = (Get-NetworkInterfaceInfo)["Ethernet"]
 $Favs = @($Global:ConfigData.FavoriteConfigurations)
-Assert "Statisk favorit med samma IP är aktiv" { Test-ConfigActive $Favs[1] $Info }
-Assert "DHCP-favorit är inte aktiv på statiskt kort" { -not (Test-ConfigActive $Favs[0] $Info) }
-Assert "Annan statisk IP är inte aktiv" { -not (Test-ConfigActive $Favs[2] $Info) }
-Assert "Saknat kort är aldrig aktivt" { -not (Test-ConfigActive $Favs[1] $null) }
+Assert "Static favorite with the same IP is active" { Test-ConfigActive $Favs[1] $Info }
+Assert "DHCP favorite is not active on a static adapter" { -not (Test-ConfigActive $Favs[0] $Info) }
+Assert "Other static IP is not active" { -not (Test-ConfigActive $Favs[2] $Info) }
+Assert "Missing adapter is never active" { -not (Test-ConfigActive $Favs[1] $null) }
 $StatusText = (Write-IPStatus -HighlightAdapter "Ethernet" 6>&1 | Out-String)
-Assert "Rubrik ovanför statusrad med IP/prefix, typ och gateway" { $StatusText -match "--- AKTUELL IP ---\s+Kabel\s+10\.0\.0\.5/24\s+Statisk\s+GW 10\.0\.0\.1" }
+Assert "Heading above status row with IP/prefix, type and gateway" { $StatusText -match "--- CURRENT IP ---\s+Kabel\s+10\.0\.0\.5/24\s+Static\s+GW 10\.0\.0\.1" }
 $StatusText = (Write-IPStatus -HighlightAdapter "Ethernet" -OnlyHighlighted 6>&1 | Out-String)
-Assert "OnlyHighlighted visar rubrik och ett kort" { @($StatusText -split "\r?\n" | Where-Object { $_.Trim() }).Count -eq 2 }
-Assert "Favoritrad visar prefix och DNS" { $d = @(Get-FavoriteDisplayList $Favs)[1]; $d."IP-adress" -eq "10.0.0.5/24" -and $d.DNS -eq "1.1.1.1, 8.8.8.8" }
-Assert "Format-DHCPText" { (Format-DHCPText "Ja") -eq "DHCP" -and (Format-DHCPText "Nej") -eq "Statisk" -and (Format-DHCPText "-") -eq "-" }
+Assert "OnlyHighlighted shows heading and one adapter" { @($StatusText -split "\r?\n" | Where-Object { $_.Trim() }).Count -eq 2 }
+Assert "Favorite row shows prefix and DNS" { $d = @(Get-FavoriteDisplayList $Favs)[1]; $d.Address -eq "10.0.0.5/24" -and $d.DNS -eq "1.1.1.1, 8.8.8.8" }
+Assert "Format-DHCPText" { (Format-DHCPText $true) -eq "DHCP" -and (Format-DHCPText $false) -eq "Static" -and (Format-DHCPText $null) -eq "-" }
+Assert "Get-ColumnLabel" { (Get-ColumnLabel "Address") -eq "IP address" -and (Get-ColumnLabel "DNS") -eq "DNS" }
 
-Write-Output "`n[Färgmarkering och status över titeln]"
-$Choices = @([PSCustomObject]@{ A = "ett"; RowColor = "" }, [PSCustomObject]@{ A = "två"; RowColor = "Green" }, [PSCustomObject]@{ A = "tre"; RowColor = "Red" })
+Write-Output "`n[Row colors and status above the title]"
+$Choices = @([PSCustomObject]@{ A = "one"; RowColor = "" }, [PSCustomObject]@{ A = "two"; RowColor = "Green" }, [PSCustomObject]@{ A = "three"; RowColor = "Red" })
 Set-Inputs @("1")
 $Records = @(Read-UserChoice $Choices -DisplayProperties @("A") -ColorProperty "RowColor" 6>&1 | Where-Object { $_ -is [System.Management.Automation.InformationRecord] })
-Assert "Aktiv rad skrivs i grönt" { @($Records | Where-Object { "$($_.MessageData)" -match "två" })[0].MessageData.ForegroundColor -eq "Green" }
-Assert "Konfliktrad skrivs i rött" { @($Records | Where-Object { "$($_.MessageData)" -match "tre" })[0].MessageData.ForegroundColor -eq "Red" }
-Assert "Övriga rader har standardfärg" { $c = @($Records | Where-Object { "$($_.MessageData)" -match "ett" })[0].MessageData.ForegroundColor; $c -ne "Green" -and $c -ne "Red" }
-$Lines = @(Write-Title "Testtitel" 6>&1 | ForEach-Object { "$($_.MessageData)" })
-$StatusLine = [array]::FindIndex([string[]]$Lines, [Predicate[string]]{ $args[0] -match "AKTUELL IP" })
-$TitleLine = [array]::FindIndex([string[]]$Lines, [Predicate[string]]{ $args[0] -match "TESTTITEL" })
-Assert "Aktuell IP visas ovanför titeln" { $StatusLine -ge 0 -and $StatusLine -lt $TitleLine }
+Assert "Active row is written in green" { @($Records | Where-Object { "$($_.MessageData)" -match "two" })[0].MessageData.ForegroundColor -eq "Green" }
+Assert "Conflict row is written in red" { @($Records | Where-Object { "$($_.MessageData)" -match "three" })[0].MessageData.ForegroundColor -eq "Red" }
+Assert "Other rows have the default color" { $c = @($Records | Where-Object { "$($_.MessageData)" -match "one" })[0].MessageData.ForegroundColor; $c -ne "Green" -and $c -ne "Red" }
+$Lines = @(Write-Title "Test title" 6>&1 | ForEach-Object { "$($_.MessageData)" })
+$StatusLine = [array]::FindIndex([string[]]$Lines, [Predicate[string]]{ $args[0] -match "CURRENT IP" })
+$TitleLine = [array]::FindIndex([string[]]$Lines, [Predicate[string]]{ $args[0] -match "TEST TITLE" })
+Assert "Current IP is shown above the title" { $StatusLine -ge 0 -and $StatusLine -lt $TitleLine }
 
-Write-Output "`n[Manuell IP]"
+Write-Output "`n[Manual IP]"
 $Global:Calls.Clear()
-# Kort 1, N, IP, mask standard, gateway i fel subnät, rätt gateway, DNS standard, avsluta (ingen favoritfråga, inget Enter efter tillämpning)
+# Adapter 1, N, IP, default mask, gateway in wrong subnet, correct gateway, default DNS, quit (no favorite question, no Enter after applying)
 Run @("1", "n", "10.0.0.99", "", "10.0.9.1", "10.0.0.1", "", "q") { Start-MainMenu }
-Assert "Manuell IP satt" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.99/24 GW=10.0.0.1" }
-Assert "Manuell IP sparad i historiken" { $Global:ConfigData.History[0].IPAddress -eq "10.0.0.99" }
-Assert "Manuell IP blir inte favorit" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 3 }
+Assert "Manual IP set" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.99/24 GW=10.0.0.1" }
+Assert "Manual IP saved in the history" { $Global:ConfigData.History[0].IPAddress -eq "10.0.0.99" }
+Assert "Manual IP does not become a favorite" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 3 }
 $Global:Calls.Clear()
 Run @("1", "n", "q", "q") { Start-MainMenu }
-Assert "Q vid IP-adress avbryter utan ändring" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
+Assert "Q at IP address cancels without changes" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
 Run @("2", "q") { Add-Favorite }
-Assert "Q avbryter ny statisk favorit" { @($Global:ConfigData.FavoriteConfigurations).Name -notcontains "Avbruten" }
+Assert "Q cancels new static favorite" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 3 }
 
 Write-Output "`n[-NoClear]"
 $Global:Calls.Clear(); $NoClear = $true
 Write-Title "Test" 6>$null
-Assert "-NoClear: skärmen rensas inte" { $Global:Calls -notcontains "Clear-Host" }
+Assert "-NoClear: the screen is not cleared" { $Global:Calls -notcontains "Clear-Host" }
 $NoClear = $false
 Write-Title "Test" 6>$null
-Assert "Utan -NoClear rensas skärmen" { $Global:Calls -contains "Clear-Host" }
+Assert "Without -NoClear the screen is cleared" { $Global:Calls -contains "Clear-Host" }
 
-Write-Output "`n[Historik]"
+Write-Output "`n[History]"
 $Global:ConfigData.History = @([PSCustomObject]@{ Type = "Static"; IPAddress = "10.0.0.77"; SubnetMask = "255.255.255.0"; Gateway = "10.0.0.1"; DNSServer = "9.9.9.9"; Adapter = "Ethernet"; Timestamp = "2026-01-01 10:00" }) + @($Global:ConfigData.History)
-# Menyn: 3 favoriter + 1 historikpost (den andra är redan favorit) => val 4
-# Kort 1, H, första posten (10.0.0.77), spara som favorit, ändra inte, upptaget namn, nytt namn, ingen grupp, avsluta
-Run @("1", "h", "1", "J", "N", "Kontor Övre", "Från historik", "1", "q") { Start-MainMenu }
-Assert "IP från historik satt" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.77/24 GW=10.0.0.1" }
-Assert "Historik sparad som favorit" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Från historik" -and $f.IPAddress -eq "10.0.0.77" }
+# The menu: 3 favorites + 1 history entry (the other one is already a favorite) => choice 4
+# Adapter 1, H, first entry (10.0.0.77), save as favorite, do not edit, taken name, new name, no group, quit
+Run @("1", "h", "1", "Y", "N", "Kontor Övre", "Från historik", "1", "q") { Start-MainMenu }
+Assert "IP from history set" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.77/24 GW=10.0.0.1" }
+Assert "History saved as favorite" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Från historik" -and $f.IPAddress -eq "10.0.0.77" }
 $Global:Calls.Clear()
 Run @("1", "h", "q", "q", "q") { Start-MainMenu }
-Assert "Q i historiken går tillbaka till favoritlistan" { -not ($Global:Calls | Where-Object { $_ -like "New-*" }) }
-# Historiken är nu: 10.0.0.77 (favorit), 10.0.0.99 (manuell), 10.0.0.5 (favorit Kontor Övre). Ingen favoritfråga för favoriter
+Assert "Q in the history goes back to the favorite list" { -not ($Global:Calls | Where-Object { $_ -like "New-*" }) }
+# The history is now: 10.0.0.77 (favorite), 10.0.0.99 (manual), 10.0.0.5 (favorite Kontor Övre). No favorite question for favorites
 Run @("1", "h", "3", "q") { Start-MainMenu }
-Assert "Historikpost som redan är favorit: ingen favoritfråga" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
-Assert "Tillämpad historikpost flyttas först" { $Global:ConfigData.History[0].IPAddress -eq "10.0.0.5" }
-Assert "Historiken max 5" {
+Assert "History entry that already is a favorite: no favorite question" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.0.0.5/24 GW=10.0.0.1" }
+Assert "Applied history entry moves first" { $Global:ConfigData.History[0].IPAddress -eq "10.0.0.5" }
+Assert "History max 5" {
     for ($i = 1; $i -le 7; $i++) { Add-HistoryEntry ([PSCustomObject]@{ Type = "Static"; IPAddress = "10.9.0.$i"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = "" }) 6>$null }
     @($Global:ConfigData.History).Count -eq 5 -and $Global:ConfigData.History[0].IPAddress -eq "10.9.0.7"
 }
-# Historiken är nu 10.9.0.7, .6, .5, .4, .3 (senaste först)
+# The history is now 10.9.0.7, .6, .5, .4, .3 (most recent first)
 Run @("2", "q") { Remove-HistoryEntry }
-Assert "Radera enskild post ur listan" { $h = @($Global:ConfigData.History); $h.Count -eq 4 -and $h.IPAddress -notcontains "10.9.0.6" }
+Assert "Remove a single entry from the list" { $h = @($Global:ConfigData.History); $h.Count -eq 4 -and $h.IPAddress -notcontains "10.9.0.6" }
 Run @("1", "N", "Från listan", "1") { Add-FavoriteFromHistory }
-Assert "Spara favorit från historiken" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Från listan" -and $f.IPAddress -eq "10.9.0.7" -and $f.Type -eq "Static" }
+Assert "Save favorite from the history" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Från listan" -and $f.IPAddress -eq "10.9.0.7" -and $f.Type -eq "Static" }
 Run @("1") { Add-FavoriteFromHistory }
-Assert "Post som redan är favorit sparas inte igen" { @($Global:ConfigData.FavoriteConfigurations | Where-Object { $_.IPAddress -eq "10.9.0.7" }).Count -eq 1 }
+Assert "Entry that already is a favorite is not saved again" { @($Global:ConfigData.FavoriteConfigurations | Where-Object { $_.IPAddress -eq "10.9.0.7" }).Count -eq 1 }
 Run @("a", "N", "q") { Remove-HistoryEntry }
-Assert "A + Nej raderar inget" { @($Global:ConfigData.History).Count -eq 4 }
-Run @("a", "J") { Remove-HistoryEntry }
-Assert "A + Ja raderar hela historiken" { @($Global:ConfigData.History).Count -eq 0 }
+Assert "A + No removes nothing" { @($Global:ConfigData.History).Count -eq 4 }
+Run @("a", "Y") { Remove-HistoryEntry }
+Assert "A + Yes removes the whole history" { @($Global:ConfigData.History).Count -eq 0 }
 Run @() { Remove-HistoryEntry }
 Run @() { Add-FavoriteFromHistory }
-Assert "Tom historik: meddelande utan fråga" { $true }
-# Redigera innan sparande: IP behålls (Enter), ny mask, gateway och DNS tas bort med "-"
+Assert "Empty history: message without a question" { $true }
+# Edit before saving: IP kept (Enter), new mask, gateway and DNS removed with "-"
 Add-HistoryEntry ([PSCustomObject]@{ Type = "Static"; IPAddress = "10.9.0.80"; SubnetMask = "255.255.255.0"; Gateway = "10.9.0.1"; DNSServer = "1.1.1.1"; Timestamp = "2026-12-02 10:00" }) 6>$null
 $FavCount = @($Global:ConfigData.FavoriteConfigurations).Count
-Run @("1", "J", "", "255.255.0.0", "-", "-", "Redigerad", "1") { Add-FavoriteFromHistory }
-Assert "Redigerad favorit sparad med ändrade värden" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Redigerad" -and $f.IPAddress -eq "10.9.0.80" -and $f.SubnetMask -eq "255.255.0.0" -and $f.Gateway -eq "" -and $f.DNSServer -eq "" }
-Assert "Historikposten är oförändrad" { $h = $Global:ConfigData.History[0]; $h.SubnetMask -eq "255.255.255.0" -and $h.Gateway -eq "10.9.0.1" }
-Run @("1", "J", "10.9.0.81", "", "", "8.8.8.8, 9.9.9.9", "Redigerad 2", "1") { Add-FavoriteFromHistory }
-Assert "Ny IP, gateway och mask behålls med Enter, ny DNS" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.IPAddress -eq "10.9.0.81" -and $f.SubnetMask -eq "255.255.255.0" -and $f.Gateway -eq "10.9.0.1" -and $f.DNSServer -eq "8.8.8.8, 9.9.9.9" }
-Run @("1", "J", "q") { Add-FavoriteFromHistory }
-Assert "Q vid redigering: ingen favorit sparas" { @($Global:ConfigData.FavoriteConfigurations).Count -eq $FavCount + 2 }
-# Återställ favoriterna och historiken så att följande tester inte påverkas
+Run @("1", "Y", "", "255.255.0.0", "-", "-", "Redigerad", "1") { Add-FavoriteFromHistory }
+Assert "Edited favorite saved with changed values" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Redigerad" -and $f.IPAddress -eq "10.9.0.80" -and $f.SubnetMask -eq "255.255.0.0" -and $f.Gateway -eq "" -and $f.DNSServer -eq "" }
+Assert "The history entry is unchanged" { $h = $Global:ConfigData.History[0]; $h.SubnetMask -eq "255.255.255.0" -and $h.Gateway -eq "10.9.0.1" }
+Run @("1", "Y", "10.9.0.81", "", "", "8.8.8.8, 9.9.9.9", "Redigerad 2", "1") { Add-FavoriteFromHistory }
+Assert "New IP, gateway and mask kept with Enter, new DNS" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.IPAddress -eq "10.9.0.81" -and $f.SubnetMask -eq "255.255.255.0" -and $f.Gateway -eq "10.9.0.1" -and $f.DNSServer -eq "8.8.8.8, 9.9.9.9" }
+Run @("1", "Y", "q") { Add-FavoriteFromHistory }
+Assert "Q while editing: no favorite saved" { @($Global:ConfigData.FavoriteConfigurations).Count -eq $FavCount + 2 }
+# Restore favorites and history so the following tests are not affected
 $Global:ConfigData.FavoriteConfigurations = @(@($Global:ConfigData.FavoriteConfigurations)[0..($FavCount - 1)])
 $Global:ConfigData.History = @()
 
-Write-Output "`n[Tillämpa DHCP]"
+Write-Output "`n[Apply DHCP]"
 $Global:Calls.Clear()
 Run @("1", "1", "q") { Start-MainMenu }
-Assert "DHCP påslaget" { $Global:Net["Ethernet"].Dhcp -eq "Enabled" }
-Assert "Statisk adress och gateway rensade" { $Global:Net["Ethernet"].Addresses.Count -eq 0 -and $Global:Net["Ethernet"].Routes.Count -eq 0 }
-Assert "DNS återställd" { $Global:Calls -contains "DNS Ethernet reset" }
+Assert "DHCP enabled" { $Global:Net["Ethernet"].Dhcp -eq "Enabled" }
+Assert "Static address and gateway cleared" { $Global:Net["Ethernet"].Addresses.Count -eq 0 -and $Global:Net["Ethernet"].Routes.Count -eq 0 }
+Assert "DNS reset" { $Global:Calls -contains "DNS Ethernet reset" }
 $Global:Calls.Clear()
 Run @("1", "1", "q") { Start-MainMenu }
-Assert "DHCP på DHCP-kort rensar inget" { -not ($Global:Calls | Where-Object { $_ -like "Remove-*" }) }
-# Vid fel väntar skriptet på Enter ("" före q), annars inte
-Run @("1", "1", "", "q") { function Set-DHCP { throw "Testfel" }; Start-MainMenu }
-Assert "Fel vid tillämpning väntar på Enter" { $true }
+Assert "DHCP on a DHCP adapter clears nothing" { -not ($Global:Calls | Where-Object { $_ -like "Remove-*" }) }
+# On error the script waits for Enter ("" before q), otherwise not
+Run @("1", "1", "", "q") { function Set-DHCP { throw "Test error" }; Start-MainMenu }
+Assert "Error while applying waits for Enter" { $true }
 
-Write-Output "`n[Startsida och M-menyn]"
+Write-Output "`n[Start page and the M menu]"
 $Global:Calls.Clear()
 Run @("x", "m", "q", "Q") { Start-MainMenu }
-Assert "M (gemener) öppnar hanteringsmenyn och Q går tillbaka" { $true }
+Assert "M (lower case) opens the manage menu and Q goes back" { $true }
 Run @("M", "1", "1", "Trådlöst", "q", "q") { Start-MainMenu }
-Assert "Lägg till kort via M" { @($Global:ConfigData.NetworkAdapters).Alias -contains "Trådlöst" }
+Assert "Add adapter via M" { @($Global:ConfigData.NetworkAdapters).Alias -contains "Trådlöst" }
 Run @("m", "1", "q", "q") { Start-MainMenu }
-Assert "Alla kort redan tillagda hanteras" { $true }
+Assert "All adapters already added is handled" { $true }
 Run @("m", "2", "1", "q", "q") { Start-MainMenu }
-Assert "Radera kort via M" { $a = @($Global:ConfigData.NetworkAdapters); $a.Count -eq 1 -and $a[0].Name -eq "Wi-Fi" }
+Assert "Remove adapter via M" { $a = @($Global:ConfigData.NetworkAdapters); $a.Count -eq 1 -and $a[0].Name -eq "Wi-Fi" }
 Run @("m", "3", "1", "Labb DHCP", "1", "q", "q") { Start-MainMenu }
-Assert "Lägg till favorit via M" { @($Global:ConfigData.FavoriteConfigurations).Name -contains "Labb DHCP" }
-Run @("m", "5", "6", "J", "q", "q") { Start-MainMenu }
-Assert "Radera favorit via M" { @($Global:ConfigData.FavoriteConfigurations).Name -notcontains "Labb DHCP" }
+Assert "Add favorite via M" { @($Global:ConfigData.FavoriteConfigurations).Name -contains "Labb DHCP" }
+Run @("m", "5", "6", "Y", "q", "q") { Start-MainMenu }
+Assert "Remove favorite via M" { @($Global:ConfigData.FavoriteConfigurations).Name -notcontains "Labb DHCP" }
 Add-HistoryEntry ([PSCustomObject]@{ Type = "Static"; IPAddress = "10.8.0.1"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = "" }) 6>$null
-Run @("m", "6", "a", "J", "q", "q") { Start-MainMenu }
-Assert "Radera hela historiken via M" { @($Global:ConfigData.History).Count -eq 0 }
-Assert "Inga kort ger val 0 = ogiltigt, bara M/Q" { (Run @("1", "m") { Read-UserChoice @() -ExtraOptions ([ordered]@{ M = "Hantera" }) }) -eq "M" }
-# Konfigurerat kort som saknas på systemet: listan blir tom men M/Q fungerar
+Run @("m", "6", "a", "Y", "q", "q") { Start-MainMenu }
+Assert "Remove the whole history via M" { @($Global:ConfigData.History).Count -eq 0 }
+Assert "No adapters makes choice 0 invalid, only M/Q" { (Run @("1", "m") { Read-UserChoice @() -ExtraOptions ([ordered]@{ M = "Manage" }) }) -eq "M" }
+# Configured adapter missing on the system: the list is empty but M/Q work
 $Global:Net.Remove("Wi-Fi")
 Run @("1", "q") { Start-MainMenu }
-Assert "Saknat kort: tom lista, Q avslutar" { $true }
-# Inga favoriter: meddelande och tillbaka till startsidan
+Assert "Missing adapter: empty list, Q quits" { $true }
+# No favorites: message and back to the start page
 New-NetMock "Wi-Fi"
 $SavedFavs = $Global:ConfigData.FavoriteConfigurations
 $Global:ConfigData.FavoriteConfigurations = @()
 Run @("1", "h", "q", "q") { Start-MainMenu }
-Assert "H finns inte när historiken är tom" { -not ($Global:Calls | Where-Object { $_ -like "Set-*" -or $_ -like "New-*" }) }
+Assert "H is not available when the history is empty" { -not ($Global:Calls | Where-Object { $_ -like "Set-*" -or $_ -like "New-*" }) }
 Run @("1", "q", "q") { Start-MainMenu }
-Assert "Inga favoriter: tom lista, Q tillbaka" { -not ($Global:Calls | Where-Object { $_ -like "Set-*" -or $_ -like "New-*" }) }
+Assert "No favorites: empty list, Q goes back" { -not ($Global:Calls | Where-Object { $_ -like "Set-*" -or $_ -like "New-*" }) }
 Run @("1", "n", "172.20.0.5", "", "", "", "q") { Start-MainMenu }
-Assert "Manuell IP utan favoriter: satt och i historiken" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 0 -and $Global:ConfigData.History[0].IPAddress -eq "172.20.0.5" -and $Global:Calls -contains "New-NetIPAddress Wi-Fi 172.20.0.5/24 GW=" }
+Assert "Manual IP without favorites: set and in the history" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 0 -and $Global:ConfigData.History[0].IPAddress -eq "172.20.0.5" -and $Global:Calls -contains "New-NetIPAddress Wi-Fi 172.20.0.5/24 GW=" }
 $Global:ConfigData.FavoriteConfigurations = $SavedFavs
 $Global:ConfigData.NetworkAdapters = @()
 Run @("q") { Start-MainMenu }
-Assert "Inga kort alls: startsidan visas ändå" { $true }
-Write-Output "`n[IP-inläsning via .NET mot riktiga kort (läser bara)]"
+Assert "No adapters at all: the start page is still shown" { $true }
+
+Write-Output "`n[Reading IP via .NET from the real adapters (read-only)]"
 $Real = Get-RealNetworkInterfaceInfo
-Assert "Returnerar hashtabell med kort" { $Real -is [hashtable] -and $Real.Count -gt 0 }
-Assert "Varje kort har IPAddress, Gateway och DHCP" { @($Real.Values | Where-Object { -not $_.IPAddress -or -not $_.Gateway -or $_.DHCP -notin "Ja", "Nej", "-" }).Count -eq 0 }
-# Jämför med de riktiga cmdletarna (barnprocess, eftersom de är mockade här)
+Assert "Returns a hashtable with adapters" { $Real -is [hashtable] -and $Real.Count -gt 0 }
+Assert "Every adapter has IPAddress, Gateway and DHCP" { @($Real.Values | Where-Object { -not $_.IPAddress -or -not $_.Gateway -or ($null -ne $_.DHCP -and $_.DHCP -isnot [bool]) }).Count -eq 0 }
+# Compare with the real cmdlets (child process, since they are mocked here)
 $Exe = (Get-Process -Id $PID).Path
 $CimText = & $Exe -NoProfile -Command {
     foreach ($a in Get-NetAdapter | Where-Object { $_.Status -notin "Not Present", "Disabled" }) {
         $ip = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias $a.Name -ErrorAction SilentlyContinue)
         $if = Get-NetIPInterface -AddressFamily IPv4 -InterfaceAlias $a.Name -ErrorAction SilentlyContinue
         $gw = @(Get-NetRoute -AddressFamily IPv4 -InterfaceAlias $a.Name -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue)
-        $d = if (-not $if) { "-" } elseif ("$($if.Dhcp)" -eq "Enabled") { "Ja" } else { "Nej" }
+        $d = if (-not $if) { "-" } elseif ("$($if.Dhcp)" -eq "Enabled") { "DHCP" } else { "Static" }
         "$($a.Name)|$(if ($ip.Count) { $ip[0].IPAddress } else { '-' })|$d|$(if ($ip.Count) { $ip[0].PrefixLength } else { '' })|$(if ($gw.Count) { $gw[0].NextHop } else { '-' })"
     }
 }
-$Diff = @($CimText | Where-Object { $p = $_ -split '\|'; $r = $Real[$p[0]]; -not $r -or $r.IPAddress -ne $p[1] -or $r.DHCP -ne $p[2] -or "$($r.PrefixLength)" -ne $p[3] -or $r.Gateway -ne $p[4] })
-Assert "Samma IP, prefix, gateway och DHCP som cmdletarna ($(@($CimText).Count) kort)" { @($CimText).Count -gt 0 -and $Diff.Count -eq 0 }
-if ($Diff.Count) { $Diff | ForEach-Object { $r = $Real[($_ -split '\|')[0]]; Write-Output "        skiljer: CIM $_ / .NET: $($r.IPAddress)|$($r.DHCP)|$($r.PrefixLength)|$($r.Gateway)" } }
+$Diff = @($CimText | Where-Object { $p = $_ -split '\|'; $r = $Real[$p[0]]; -not $r -or $r.IPAddress -ne $p[1] -or (Format-DHCPText $r.DHCP) -ne $p[2] -or "$($r.PrefixLength)" -ne $p[3] -or $r.Gateway -ne $p[4] })
+Assert "Same IP, prefix, gateway and DHCP as the cmdlets ($(@($CimText).Count) adapters)" { @($CimText).Count -gt 0 -and $Diff.Count -eq 0 }
+if ($Diff.Count) { $Diff | ForEach-Object { $r = $Real[($_ -split '\|')[0]]; Write-Output "        differs: CIM $_ / .NET: $($r.IPAddress)|$(Format-DHCPText $r.DHCP)|$($r.PrefixLength)|$($r.Gateway)" } }
 $Sw = [Diagnostics.Stopwatch]::StartNew(); $null = Get-RealNetworkInterfaceInfo
-Assert "Inläsning under 500 ms ($($Sw.ElapsedMilliseconds) ms)" { $Sw.ElapsedMilliseconds -lt 500 }
+Assert "Reading takes less than 500 ms ($($Sw.ElapsedMilliseconds) ms)" { $Sw.ElapsedMilliseconds -lt 500 }
 
-Write-Output "`n[IP-konflikt med annat kort]"
+Write-Output "`n[IP conflict with another adapter]"
 $Global:Net = @{}
 New-NetMock "Ethernet" -Dhcp "Enabled" -IP "10.1.1.50"
 New-NetMock "Wi-Fi" -Dhcp "Disabled" -IP "10.1.1.20"
@@ -281,35 +285,35 @@ $Global:ConfigData.FavoriteConfigurations = @(
 $Global:ConfigData.History = @()
 $Favs = @($Global:ConfigData.FavoriteConfigurations)
 $Info = Get-NetworkInterfaceInfo
-Assert "Konflikt hittas på annat kort" { (Get-IPConflictAdapter "10.1.1.20" $Info "Ethernet") -eq "Wi-Fi" }
-Assert "Kortets egen adress är ingen konflikt" { $null -eq (Get-IPConflictAdapter "10.1.1.20" $Info "Wi-Fi") }
-Assert "Ledig adress ger ingen konflikt" { $null -eq (Get-IPConflictAdapter "10.1.1.30" $Info "Ethernet") }
-Assert "Röd för IP på annat kort" { (Get-ConfigRowColor $Favs[1] $Info "Ethernet") -eq "Red" }
-Assert "Grön för kortets nuvarande (DHCP)" { (Get-ConfigRowColor $Favs[0] $Info "Ethernet") -eq "Green" }
-Assert "Grön för kortets egen statiska" { (Get-ConfigRowColor $Favs[1] $Info "Wi-Fi") -eq "Green" }
-Assert "Ingen färg för ledig" { (Get-ConfigRowColor $Favs[2] $Info "Ethernet") -eq "" }
-Assert "Alias visas för kortet i varningen" { (Get-AdapterDisplayName "Wi-Fi") -eq "Trådlöst (Wi-Fi)" }
+Assert "Conflict found on another adapter" { (Get-IPConflictAdapter "10.1.1.20" $Info "Ethernet") -eq "Wi-Fi" }
+Assert "The adapter's own address is no conflict" { $null -eq (Get-IPConflictAdapter "10.1.1.20" $Info "Wi-Fi") }
+Assert "Free address gives no conflict" { $null -eq (Get-IPConflictAdapter "10.1.1.30" $Info "Ethernet") }
+Assert "Red for IP on another adapter" { (Get-ConfigRowColor $Favs[1] $Info "Ethernet") -eq "Red" }
+Assert "Green for the adapter's current (DHCP)" { (Get-ConfigRowColor $Favs[0] $Info "Ethernet") -eq "Green" }
+Assert "Green for the adapter's own static" { (Get-ConfigRowColor $Favs[1] $Info "Wi-Fi") -eq "Green" }
+Assert "No color for a free address" { (Get-ConfigRowColor $Favs[2] $Info "Ethernet") -eq "" }
+Assert "Alias shown for the adapter in the warning" { (Get-AdapterDisplayName "Wi-Fi") -eq "Trådlöst (Wi-Fi)" }
 $Global:Calls.Clear()
-# Kabel, favorit Krock, varning: Nej -> tillbaka till favoritlistan, Q, Q
+# Kabel, favorite Krock, warning: No -> back to the favorite list, Q, Q
 Run @("1", "2", "N", "q", "q") { Start-MainMenu }
-Assert "Nej vid konflikt: inget ändras" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
+Assert "No on conflict: nothing changes" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
 Run @("1", "n", "10.1.1.20", "", "", "", "N", "q", "q") { Start-MainMenu }
-Assert "Konflikt kontrolleras även vid manuell IP" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
-Run @("1", "2", "J", "q") { Start-MainMenu }
-Assert "Ja vid konflikt: tillämpas ändå" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.1.1.20/24 GW=" }
+Assert "Conflict is also checked for manual IP" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
+Run @("1", "2", "Y", "q") { Start-MainMenu }
+Assert "Yes on conflict: applied anyway" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.1.1.20/24 GW=" }
 $Global:Calls.Clear()
 Run @("1", "3", "q") { Start-MainMenu }
-Assert "Ledig adress: ingen varning" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.1.1.30/24 GW=" }
+Assert "Free address: no warning" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.1.1.30/24 GW=" }
 $Kabel = @($Global:ConfigData.NetworkAdapters | Where-Object { $_.Name -eq "Ethernet" })[0]
 $Global:Calls.Clear()
-Assert "Select-AdapterConfig: Q ger null" { $null -eq (Run @("q") { Select-AdapterConfig $Kabel }) }
-Assert "Select-AdapterConfig: favorit väljs utan att något ändras" {
+Assert "Select-AdapterConfig: Q gives null" { $null -eq (Run @("q") { Select-AdapterConfig $Kabel }) }
+Assert "Select-AdapterConfig: favorite chosen without changing anything" {
     $s = Run @("1") { Select-AdapterConfig $Kabel }
     $s.Config.Type -eq "DHCP" -and $s.Name -eq $Favs[0].Name -and -not $s.OfferSave -and -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" })
 }
-Assert "Confirm-NoIPConflict: DHCP frågar inget" { Run @() { Confirm-NoIPConflict $Favs[0] $Kabel } }
+Assert "Confirm-NoIPConflict: DHCP asks nothing" { Run @() { Confirm-NoIPConflict $Favs[0] $Kabel } }
 
-Write-Output "`n[Favoritgrupper]"
+Write-Output "`n[Favorite groups]"
 $Global:Net = @{}
 New-NetMock "Ethernet" -Dhcp "Disabled" -IP "10.2.0.11"
 $Global:ConfigData.NetworkAdapters = @([PSCustomObject]@{ Name = "Ethernet"; Alias = "Kabel" })
@@ -323,53 +327,100 @@ $Global:ConfigData.History = @()
 $Favs = @($Global:ConfigData.FavoriteConfigurations)
 $Info = Get-NetworkInterfaceInfo
 $Top = @(Get-FavoriteMenuList $Favs -InterfaceInfo $Info -AdapterName "Ethernet")
-Assert "Översta nivån: favoriter utan grupp först, sedan grupperna" { ($Top.Namn -join "|") -eq "DHCP|Ledig|Kontor Stockholm >|Kontor Göteborg >" }
-Assert "Gruppnamn jämförs utan skiftläge och mellanslag" { $Top[2]."IP-adress" -eq "2 favoriter" -and $Top[3]."IP-adress" -eq "1 favorit" }
-Assert "Grupp med kortets nuvarande inställning är grön" { $Top[2].RowColor -eq "Green" -and $Top[3].RowColor -eq "" }
+Assert "Top level: favorites without a group first, then the groups" { ($Top.Name -join "|") -eq "DHCP|Ledig|Kontor Stockholm >|Kontor Göteborg >" }
+Assert "Group names compared without case and spaces, count in singular/plural" { $Top[2].Address -eq "2 favorites" -and $Top[3].Address -eq "1 favorite" }
+Assert "Group with the adapter's current setting is green" { $Top[2].RowColor -eq "Green" -and $Top[3].RowColor -eq "" }
 $Sub = @(Get-FavoriteMenuList $Favs -Group "Kontor Stockholm" -InterfaceInfo $Info -AdapterName "Ethernet")
-Assert "Undermenyn visar gruppens favoriter" { ($Sub.Namn -join "|") -eq "Sthlm 1|Sthlm 2" -and $Sub[1].RowColor -eq "Green" }
-Assert "Index pekar på rätt favorit" { $Favs[$Sub[1].Index].Name -eq "Sthlm 2" }
+Assert "The submenu shows the group's favorites" { ($Sub.Name -join "|") -eq "Sthlm 1|Sthlm 2" -and $Sub[1].RowColor -eq "Green" }
+Assert "Index points to the right favorite" { $Favs[$Sub[1].Index].Name -eq "Sthlm 2" }
 $Global:Calls.Clear()
-# Kabel, grupp Göteborg (rad 4), favorit 1, avsluta
+# Kabel, group Göteborg (row 4), favorite 1, quit
 Run @("1", "4", "1", "q") { Start-MainMenu }
-Assert "Favorit i grupp tillämpas" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.3.0.10/24 GW=" }
+Assert "Favorite in a group is applied" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.3.0.10/24 GW=" }
 $Global:Calls.Clear()
-# Grupp Stockholm, N finns inte i gruppen, Q tillbaka till översta nivån, Q till startsidan, Q avsluta
+# Group Stockholm, N is not available in the group, Q back to the top level, Q to the start page, Q quit
 Run @("1", "3", "n", "q", "q", "q") { Start-MainMenu }
-Assert "Q i grupp går tillbaka, N finns bara på översta nivån" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
+Assert "Q in a group goes back, N only exists on the top level" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
 Save-ConfigData
 $Global:ConfigData = $null; Import-ConfigData
-Assert "Group sparas och läses från Config.json" { @($Global:ConfigData.FavoriteConfigurations)[2].Group -eq "Kontor Göteborg" }
-# Radera: platt lista i config-ordning, rad 4 = Sthlm 2
-Run @("4", "J") { Remove-Favorite }
-Assert "Radera favorit i grupp" { @($Global:ConfigData.FavoriteConfigurations).Name -notcontains "Sthlm 2" -and @($Global:ConfigData.FavoriteConfigurations).Count -eq 4 }
-Assert "Favorit utan grupp sparas utan Group-fält" { @($Global:ConfigData.FavoriteConfigurations)[0].PSObject.Properties.Name -notcontains "Group" }
-# Grupplistan: 1 Ingen grupp, 2 Kontor Stockholm, 3 Kontor Göteborg
+Assert "Group is saved to and read from Config.json" { @($Global:ConfigData.FavoriteConfigurations)[2].Group -eq "Kontor Göteborg" }
+# Delete: flat list in config order, row 4 = Sthlm 2
+Run @("4", "Y") { Remove-Favorite }
+Assert "Remove favorite in a group" { @($Global:ConfigData.FavoriteConfigurations).Name -notcontains "Sthlm 2" -and @($Global:ConfigData.FavoriteConfigurations).Count -eq 4 }
+Assert "Favorite without a group is saved without a Group field" { @($Global:ConfigData.FavoriteConfigurations)[0].PSObject.Properties.Name -notcontains "Group" }
+# The group list: 1 No group, 2 Kontor Stockholm, 3 Kontor Göteborg
 Run @("1", "Gbg DHCP", "3") { Add-Favorite }
 $f = @($Global:ConfigData.FavoriteConfigurations)[-1]
-Assert "Ny favorit i befintlig grupp" { $f.Name -eq "Gbg DHCP" -and $f.Group -eq "Kontor Göteborg" -and $f.Type -eq "DHCP" }
-Assert "Group sparas direkt efter Name" { ($f.PSObject.Properties.Name -join ",") -eq "Name,Group,Type" }
+Assert "New favorite in an existing group" { $f.Name -eq "Gbg DHCP" -and $f.Group -eq "Kontor Göteborg" -and $f.Type -eq "DHCP" }
+Assert "Group is saved right after Name" { ($f.PSObject.Properties.Name -join ",") -eq "Name,Group,Type" }
 $Global:Calls.Clear()
-Assert "Bekräftelsen visas med paus, sparandet är tyst" { $Out = (Run @("1", "Tyst test", "1") { Add-Favorite 6>&1 } | Out-String); $Out -match "Tyst test.*lades till" -and $Out -notmatch "sparades till" }
+Assert "The confirmation is shown with a pause, saving is silent" { $Out = (Run @("1", "Quiet test", "1") { Add-Favorite 6>&1 } | Out-String); $Out -match "Quiet test.*was added" -and $Out -notmatch "saved to" }
 Run @("2", "10.4.0.10", "", "", "", "Malmö 1", "n", "Kontor Malmö") { Add-Favorite }
-Assert "Ny favorit i ny grupp" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Group -eq "Kontor Malmö" -and $f.IPAddress -eq "10.4.0.10" }
+Assert "New favorite in a new group" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Group -eq "Kontor Malmö" -and $f.IPAddress -eq "10.4.0.10" }
 Run @("1", "Sthlm DHCP", "n", "kontor stockholm") { Add-Favorite }
-Assert "Ny grupp med befintligt namn använder befintlig stavning" { @($Global:ConfigData.FavoriteConfigurations)[-1].Group -eq "Kontor Stockholm" }
+Assert "New group with an existing name uses the existing spelling" { @($Global:ConfigData.FavoriteConfigurations)[-1].Group -eq "Kontor Stockholm" }
 $Count = @($Global:ConfigData.FavoriteConfigurations).Count
-Run @("1", "Avbryt grupp", "q") { Add-Favorite }
-Assert "Q vid grupp avbryter ny favorit" { @($Global:ConfigData.FavoriteConfigurations).Count -eq $Count }
+Run @("1", "Cancel group", "q") { Add-Favorite }
+Assert "Q at group cancels the new favorite" { @($Global:ConfigData.FavoriteConfigurations).Count -eq $Count }
 $Global:ConfigData.History = @([PSCustomObject]@{ Type = "Static"; IPAddress = "10.3.0.77"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = ""; Timestamp = "2026-12-02 10:00" })
-# Grupplistan: 1 Ingen grupp, 2 Kontor Stockholm, 3 Kontor Göteborg, 4 Kontor Malmö
+# The group list: 1 No group, 2 Kontor Stockholm, 3 Kontor Göteborg, 4 Kontor Malmö
 Run @("1", "N", "Gbg historik", "3") { Add-FavoriteFromHistory }
-Assert "Favorit från historik i grupp" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Gbg historik" -and $f.Group -eq "Kontor Göteborg" -and $f.IPAddress -eq "10.3.0.77" }
+Assert "Favorite from history in a group" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Gbg historik" -and $f.Group -eq "Kontor Göteborg" -and $f.IPAddress -eq "10.3.0.77" }
 $Global:ConfigData.History = @()
-Write-Output "`n[Trasig config-fil (barnprocess)]"
-$Bad = Join-Path $TestDir "Bad.json"; Set-Content $Bad -Value "{ inte json"
+
+Write-Output "`n[Counts in singular/plural]"
+Assert "Format-Count favorites" { (Format-Count 1 "Favorite") -eq "1 favorite" -and (Format-Count 3 "Favorite") -eq "3 favorites" }
+Assert "Format-Count history" { (Format-Count 1 "History") -eq "1 entry" -and (Format-Count 3 "History") -eq "3 entries" -and (Format-Count 0 "History") -eq "0 entries" }
+
+Write-Output "`n[Language]"
+$Root = Join-Path (Split-Path $ScriptFile) "Languages"
+$Sv = Import-PowerShellDataFile (Join-Path $Root "sv-SE\PS-IPConfig.psd1")
+$En = Import-PowerShellDataFile (Join-Path $Root "en-US\PS-IPConfig.psd1")
+Assert "The language files have the same keys" { @($Sv.Keys | Where-Object { -not $En.ContainsKey($_) }).Count -eq 0 -and @($En.Keys | Where-Object { -not $Sv.ContainsKey($_) }).Count -eq 0 }
+Assert "The language files have the same placeholders" {
+    @($Sv.Keys | Where-Object { (([regex]::Matches($Sv[$_], '\{\d+\}') | ForEach-Object Value | Sort-Object -Unique) -join "") -ne (([regex]::Matches($En[$_], '\{\d+\}') | ForEach-Object Value | Sort-Object -Unique) -join "") }).Count -eq 0
+}
+$ScriptText = [IO.File]::ReadAllText($ScriptFile)
+Assert "All texts used by the script exist in the language file" { @([regex]::Matches($ScriptText, '\$UIText\.(\w+)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { -not $En.ContainsKey($_) }).Count -eq 0 }
+Assert "Language: exact match" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("sv-SE")) -eq "sv-SE" }
+Assert "Language: empty candidates are skipped" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("", $null, "sv-SE")) -eq "sv-SE" }
+Assert "Language: another region of the same language" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("sv-FI")) -eq "sv-SE" -and (Resolve-UILanguage -BaseDirectory $Root -Candidates @("en")) -eq "en-US" }
+Assert "Language: case does not matter" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("SV-se")) -eq "sv-SE" }
+Assert "Language: unknown language moves on to the next candidate" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("de-DE", "sv-SE")) -eq "sv-SE" }
+Assert "Language: nothing matches gives en-US" { (Resolve-UILanguage -BaseDirectory $Root -Candidates @("de-DE", "fr-FR")) -eq "en-US" }
+$Global:ConfigData | Add-Member -NotePropertyName Language -NotePropertyValue "sv-SE" -Force
+Save-ConfigData
+Assert "Language is read from Config.json" { (Get-ConfigLanguage) -eq "sv-SE" }
+$Global:ConfigData.PSObject.Properties.Remove("Language")
+Save-ConfigData
+Assert "Without Language in Config.json gives null" { $null -eq (Get-ConfigLanguage) }
+$UIText = Import-UIText -BaseDirectory $Root -Language "sv-SE"
+$SwedishText = (Write-Title "Test" 6>&1 | Out-String)
+Assert "Swedish texts are shown" { $SwedishText -match "--- AKTUELL IP ---" -and (Format-DHCPText $false) -eq "Statisk" -and (Get-ColumnLabel "Address") -eq "IP-adress" }
+Assert "Swedish: counts in singular/plural" { (Format-Count 1 "Favorite") -eq "1 favorit" -and (Format-Count 2 "Favorite") -eq "2 favoriter" -and (Format-Count 1 "History") -eq "1 post" -and (Format-Count 2 "History") -eq "2 poster" }
+Assert "Swedish: Y/N still applies" { Run @("y") { Read-YesNo "?" } }
+Assert "Swedish: empty menu choice is still caught by the test mock" { try { Run @("") { Read-UserChoice $Objs -DisplayProperties @("A") }; $false } catch { "$_" -match "EMPTY MENU CHOICE" } }
+# A language file with only some of the texts (e.g. a new translation, or languages from main with an older script)
+$PartialRoot = Join-Path $TestDir "Languages"
+New-Item -ItemType Directory (Join-Path $PartialRoot "en-US"), (Join-Path $PartialRoot "de-DE") | Out-Null
+Copy-Item (Join-Path $Root "en-US\PS-IPConfig.psd1") (Join-Path $PartialRoot "en-US")
+[IO.File]::WriteAllText((Join-Path $PartialRoot "de-DE\PS-IPConfig.psd1"), "@{ Quit = 'Beenden' }", (New-Object Text.UTF8Encoding $true))
+$Partial = Import-UIText -BaseDirectory $PartialRoot -Language "de-DE"
+Assert "Missing texts in a language are shown in English" { $Partial.Quit -eq "Beenden" -and $Partial.Back -eq "Back" -and $Partial.Count -eq $En.Count }
+Assert "Language: missing Languages folder gives en-US" { (Resolve-UILanguage -BaseDirectory (Join-Path $TestDir "NoSuchFolder") -Candidates @("sv-SE")) -eq "en-US" }
+$UIText = Import-UIText -BaseDirectory $Root -Language "en-US"
+
+Write-Output "`n[Version]"
+Assert "ScriptVersion is a version number (x.y.z)" { $ScriptText -match '(?m)^\$ScriptVersion = "(\d+\.\d+\.\d+)"' }
+Assert "The window title shows the version" { ($UIText.WindowTitle -f "1.2.3") -match "1\.2\.3" -and ($Sv.WindowTitle -f "1.2.3") -match "1\.2\.3" }
+
+Write-Output "`n[Corrupt config file (child process)]"
+$Bad = Join-Path $TestDir "Bad.json"; Set-Content $Bad -Value "{ not json"
 $Exe = (Get-Process -Id $PID).Path
-$Child = "& { . '$PSScriptRoot\Load-Functions.ps1' -ScriptFile '$ScriptFile' -TestConfigFile '$Bad'; Set-Inputs @(''); Import-ConfigData 6>`$null; 'EFTER' }"
+$Child = "& { . '$PSScriptRoot\Load-Functions.ps1' -ScriptFile '$ScriptFile' -TestConfigFile '$Bad'; Set-Inputs @(''); Import-ConfigData 6>`$null; 'AFTER' }"
 $Out = & $Exe -NoProfile -Command $Child
-Assert "Trasig fil avslutar med kod 1" { $LASTEXITCODE -eq 1 -and ($Out -notcontains "EFTER") }
+Assert "Corrupt file exits with code 1" { $LASTEXITCODE -eq 1 -and ($Out -notcontains "AFTER") }
 
 Remove-Item $TestDir -Recurse -Force
-Write-Output "`nResultat: $Script:Pass godkända, $Script:Fail misslyckade"
+Write-Output "`nResult: $Script:Pass passed, $Script:Fail failed"
 if ($Script:Fail) { exit 1 }

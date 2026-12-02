@@ -1,8 +1,8 @@
-﻿# Laddar alla funktioner från PS-IPConfig.ps1 (utan att köra huvudkoden) samt mockar för
-# Read-Host och nätverkscmdlets. Dot-sourcas av testskripten.
+﻿# Loads all functions from PS-IPConfig.ps1 (without running the main code) plus mocks for
+# Read-Host and the network cmdlets. Dot-sourced by the test scripts.
 param([string]$ScriptFile, [string]$TestConfigFile)
 
-# --- Mockar ---------------------------------------------------------------
+# --- Mocks ----------------------------------------------------------------
 $Global:InputQueue = New-Object System.Collections.Queue
 $Global:Calls = New-Object System.Collections.ArrayList
 $Global:Net = @{}   # Alias -> @{ Dhcp; Addresses (list of @{IP;Store}); Routes (list of @{NextHop;Store}); Dns }
@@ -11,8 +11,9 @@ function Global:Set-Inputs { param([string[]]$Values) $Global:InputQueue.Clear()
 function Global:Read-Host { param([Parameter(Position=0)]$Prompt)
     if ($Global:InputQueue.Count -eq 0) { throw "INPUT QUEUE EMPTY at prompt: $Prompt" }
     $Value = [string]$Global:InputQueue.Dequeue()
-    # Ett tomt svar i en meny är alltid ett misstag i testet (t.ex. ett Enter som inte längre efterfrågas)
-    if ($Value -eq "" -and "$Prompt" -like "Ange ditt val*") { throw "EMPTY MENU CHOICE at prompt: $Prompt" }
+    # An empty answer in a menu is always a mistake in the test (e.g. an Enter that is no longer asked for)
+    # (the menu prompt is recognized from the current language's EnterChoice text)
+    if ($Value -eq "" -and "$Prompt" -like (($UIText.EnterChoice -replace '\{0\}.*$') + "*")) { throw "EMPTY MENU CHOICE at prompt: $Prompt" }
     return $Value
 }
 function Global:Clear-Host { [void]$Global:Calls.Add("Clear-Host") }
@@ -67,7 +68,7 @@ function Global:Remove-NetRoute { [CmdletBinding(SupportsShouldProcess)] param([
 }
 function Global:New-NetIPAddress { [CmdletBinding()] param($InterfaceAlias, $IPAddress, $PrefixLength, $AddressFamily, $DefaultGateway)
     $n = $Global:Net[$InterfaceAlias]
-    # Samma beteende som Windows: en kvarliggande gateway (i något lager) ger fel
+    # Same behavior as Windows: a remaining gateway (in any store) gives an error
     if ($DefaultGateway -and $n.Routes.Count -gt 0) { throw "Instance DefaultGateway already exists" }
     [void]$Global:Calls.Add("New-NetIPAddress $InterfaceAlias $IPAddress/$PrefixLength GW=$DefaultGateway")
     foreach ($s in "ActiveStore", "PersistentStore") {
@@ -80,15 +81,15 @@ function Global:Set-DnsClientServerAddress { [CmdletBinding()] param($InterfaceA
     else { $Global:Net[$InterfaceAlias].Dns = $ServerAddresses; [void]$Global:Calls.Add("DNS $InterfaceAlias $($ServerAddresses -join '|')") }
 }
 
-# --- Ladda skriptets funktioner -------------------------------------------
+# --- Load the script's functions -----------------------------------------
 $Tokens = $null; $Errors = $null
 $Ast = [System.Management.Automation.Language.Parser]::ParseFile($ScriptFile, [ref]$Tokens, [ref]$Errors)
 if ($Errors.Count) { throw "Parse errors: $($Errors -join '; ')" }
 foreach ($Func in $Ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
     . ([scriptblock]::Create($Func.Extent.Text))
 }
-# Get-NetworkInterfaceInfo använder .NET direkt och kan inte mockas via cmdlets. Spara den riktiga
-# (testas separat) och ersätt den med en version som läser från mock-tillståndet
+# Get-NetworkInterfaceInfo uses .NET directly and cannot be mocked via cmdlets. Keep the real one
+# (tested separately) and replace it with a version that reads the mock state
 ${function:Get-RealNetworkInterfaceInfo} = ${function:Get-NetworkInterfaceInfo}
 function Get-NetworkInterfaceInfo {
     $Result = @{}
@@ -100,12 +101,14 @@ function Get-NetworkInterfaceInfo {
             Addresses = @($Active | ForEach-Object { $_.IP })
             PrefixLength = if ($Active.Count) { $Active[0].Prefix } else { $null }
             Gateway = if ($Routes.Count) { $Routes[0].NextHop } else { "-" }
-            DHCP = if ($Global:Net[$Key].Dhcp -eq "Enabled") { "Ja" } else { "Nej" }
+            DHCP = ($Global:Net[$Key].Dhcp -eq "Enabled")
         }
     }
     return $Result
 }
 
+# The tests check the English texts (the default language)
+$UIText = Import-UIText -BaseDirectory (Join-Path (Split-Path $ScriptFile) "Languages") -Language "en-US"
 $ConfigFile = $TestConfigFile
 $MaxHistory = 5
 $Global:ConfigData = $null
