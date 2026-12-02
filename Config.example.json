@@ -1,12 +1,12 @@
 {
     "NetworkAdapters": [
-        { "Name": "Ethernet", "Alias": "Kontor" },
+        { "Name": "Ethernet", "Alias": "Office" },
         { "Name": "Wi-Fi", "Alias": "Wi-Fi" }
     ],
     "FavoriteConfigurations": [
         { "Name": "Standard DHCP", "Type": "DHCP" },
         {
-            "Name": "EXEMPEL - Statisk",
+            "Name": "EXAMPLE - Static",
             "Type": "Static",
             "IPAddress": "192.168.1.100",
             "SubnetMask": "255.255.255.0",
@@ -14,7 +14,7 @@
             "DNSServer": "8.8.8.8, 1.1.1.1"
         },
         {
-            "Name": "EXEMPEL - Utan gateway",
+            "Name": "EXAMPLE - No gateway",
             "Type": "Static",
             "IPAddress": "192.168.0.10",
             "SubnetMask": "255.255.255.0",
@@ -23,7 +23,7 @@
         },
         {
             "Name": "Stockholm PLC",
-            "Group": "Kontor Stockholm",
+            "Group": "Stockholm office",
             "Type": "Static",
             "IPAddress": "10.10.1.50",
             "SubnetMask": "255.255.255.0",
@@ -31,8 +31,8 @@
             "DNSServer": ""
         },
         {
-            "Name": "Stockholm Switchar",
-            "Group": "Kontor Stockholm",
+            "Name": "Stockholm switches",
+            "Group": "Stockholm office",
             "Type": "Static",
             "IPAddress": "10.10.2.50",
             "SubnetMask": "255.255.255.0",
