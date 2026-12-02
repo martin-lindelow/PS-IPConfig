@@ -53,18 +53,18 @@ Write-Output "`n[Wizard / config-fil]"
 New-NetMock "Ethernet" -Dhcp "Enabled" -IP "10.0.0.50"
 New-NetMock "Wi-Fi" -Dhcp "Enabled" -IP "192.168.48.20"
 # Ethernet (alias Kontor), Klar, Ja till exempel
-Run @("1", "Kontor", "0", "J") { Load-ConfigData } | Out-Null
+Run @("1", "Kontor", "0", "J") { Import-ConfigData } | Out-Null
 Assert "Wizard skapade fil" { Test-Path $TestConfig }
 Assert "Wizard: 1 kort med alias" { @($Global:ConfigData.NetworkAdapters).Count -eq 1 -and $Global:ConfigData.NetworkAdapters[0].Alias -eq "Kontor" }
 Assert "Wizard: 2 favoriter" { @($Global:ConfigData.FavoriteConfigurations).Count -eq 2 }
 $Global:ConfigData = $null
-Load-ConfigData
+Import-ConfigData
 Assert "Inläsning efter wizard: kort är array" { @($Global:ConfigData.NetworkAdapters).Count -eq 1 }
 Assert "Klar utan valt kort kräver kort" { Run @("0", "2", "", "0", "N") { $c = Get-DefaultConfig; @($c.NetworkAdapters).Count -eq 1 -and $c.NetworkAdapters[0].Name -eq "Wi-Fi" } }
 
 # Äldre config: enskilt objekt istället för array, saknar History
 Set-Content $TestConfig -Encoding UTF8 -Value '{ "NetworkAdapters": { "Name": "Ethernet", "Alias": "Kabel" }, "FavoriteConfigurations": { "Name": "Standard DHCP", "Type": "DHCP" } }'
-Load-ConfigData
+Import-ConfigData
 Assert "Äldre config får History" { $Global:ConfigData.PSObject.Properties.Name -contains "History" }
 Assert "Enskilt kort-objekt fungerar" { @($Global:ConfigData.NetworkAdapters | Where-Object { $_ }).Count -eq 1 }
 
@@ -73,7 +73,7 @@ Write-Output "`n[Favoriter]"
 Run @("2", "999.1.1.1", "10.0.0.5", "", "192.168.1.1", "10.0.0.5", "10.0.0.1", "1.1.1.1, 8.8.8.8", "Standard DHCP", "Kontor Övre", "1") { Add-Favorite }
 $Fav = @($Global:ConfigData.FavoriteConfigurations)[-1]
 Assert "Favorit sparad" { $Fav.Name -eq "Kontor Övre" -and $Fav.IPAddress -eq "10.0.0.5" -and $Fav.Gateway -eq "10.0.0.1" -and $Fav.DNSServer -eq "1.1.1.1, 8.8.8.8" }
-$Global:ConfigData = $null; Load-ConfigData
+$Global:ConfigData = $null; Import-ConfigData
 Assert "åäö överlever spara/läs" { @($Global:ConfigData.FavoriteConfigurations).Name -contains "Kontor Övre" }
 Run @("2", "172.16.0.9", "255.255.0.0", "", "", "Utan GW", "1") { Add-Favorite }
 Assert "Favorit utan gateway" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Gateway -eq "" -and $f.SubnetMask -eq "255.255.0.0" -and $f.DNSServer -eq "8.8.8.8" }
@@ -300,6 +300,14 @@ Assert "Ja vid konflikt: tillämpas ändå" { $Global:Calls -contains "New-NetIP
 $Global:Calls.Clear()
 Run @("1", "3", "q") { Start-MainMenu }
 Assert "Ledig adress: ingen varning" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.1.1.30/24 GW=" }
+$Kabel = @($Global:ConfigData.NetworkAdapters | Where-Object { $_.Name -eq "Ethernet" })[0]
+$Global:Calls.Clear()
+Assert "Select-AdapterConfig: Q ger null" { $null -eq (Run @("q") { Select-AdapterConfig $Kabel }) }
+Assert "Select-AdapterConfig: favorit väljs utan att något ändras" {
+    $s = Run @("1") { Select-AdapterConfig $Kabel }
+    $s.Config.Type -eq "DHCP" -and $s.Name -eq $Favs[0].Name -and -not $s.OfferSave -and -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" })
+}
+Assert "Confirm-NoIPConflict: DHCP frågar inget" { Run @() { Confirm-NoIPConflict $Favs[0] $Kabel } }
 
 Write-Output "`n[Favoritgrupper]"
 $Global:Net = @{}
@@ -330,7 +338,7 @@ $Global:Calls.Clear()
 Run @("1", "3", "n", "q", "q", "q") { Start-MainMenu }
 Assert "Q i grupp går tillbaka, N finns bara på översta nivån" { -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
 Save-ConfigData
-$Global:ConfigData = $null; Load-ConfigData
+$Global:ConfigData = $null; Import-ConfigData
 Assert "Group sparas och läses från Config.json" { @($Global:ConfigData.FavoriteConfigurations)[2].Group -eq "Kontor Göteborg" }
 # Radera: platt lista i config-ordning, rad 4 = Sthlm 2
 Run @("4", "J") { Remove-Favorite }
@@ -358,7 +366,7 @@ $Global:ConfigData.History = @()
 Write-Output "`n[Trasig config-fil (barnprocess)]"
 $Bad = Join-Path $TestDir "Bad.json"; Set-Content $Bad -Value "{ inte json"
 $Exe = (Get-Process -Id $PID).Path
-$Child = "& { . '$PSScriptRoot\Load-Functions.ps1' -ScriptFile '$ScriptFile' -TestConfigFile '$Bad'; Set-Inputs @(''); Load-ConfigData 6>`$null; 'EFTER' }"
+$Child = "& { . '$PSScriptRoot\Load-Functions.ps1' -ScriptFile '$ScriptFile' -TestConfigFile '$Bad'; Set-Inputs @(''); Import-ConfigData 6>`$null; 'EFTER' }"
 $Out = & $Exe -NoProfile -Command $Child
 Assert "Trasig fil avslutar med kod 1" { $LASTEXITCODE -eq 1 -and ($Out -notcontains "EFTER") }
 
