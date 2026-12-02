@@ -53,17 +53,35 @@ function Assert { param([string]$Name, [scriptblock]$Condition)
     else { $Script:Fail++; Write-Output "  FAIL  $Name $err" }
 }
 # Runs the installer with the given answers. Returns everything written to the screen
-function Install { param([string[]]$Inputs, [string]$Dir, [string]$WindowsLanguage = "sv-SE")
+function Install { param([string[]]$Inputs, [string]$Dir, [string]$WindowsLanguage = "sv-SE", [string[]]$OtherLanguages = @())
     $Global:InputQueue.Clear(); foreach ($v in $Inputs) { $Global:InputQueue.Enqueue($v) }
     $Global:Downloads.Clear()
-    $Out = (Install-PSIPConfig -InstallDir $Dir -StartMenuDir $StartMenu -DesktopDir $Desktop -WindowsLanguage $WindowsLanguage 6>&1 | Out-String)
+    $Out = (Install-PSIPConfig -InstallDir $Dir -StartMenuDir $StartMenu -DesktopDir $Desktop -WindowsLanguage $WindowsLanguage -OtherWindowsLanguages $OtherLanguages 6>&1 | Out-String)
     if ($Global:InputQueue.Count -gt 0) { throw "Unused inputs: $($Global:InputQueue.ToArray() -join ',')" }
     return $Out
 }
 function Get-Shortcut { param([string]$Path)
     $Shell = New-Object -ComObject WScript.Shell
     $s = $Shell.CreateShortcut($Path)
-    [PSCustomObject]@{ Target = $s.TargetPath; Arguments = $s.Arguments; RunAsAdmin = (([IO.File]::ReadAllBytes($Path)[0x15] -band 0x20) -ne 0) }
+    $Bytes = [IO.File]::ReadAllBytes($Path)
+    # Console settings: every ConsoleDataBlock (signature 0xA0000002 after the block size 0xCC)
+    $Blocks = @(for ($i = 0; $i -le $Bytes.Length - 204; $i++) {
+        if ([BitConverter]::ToUInt32($Bytes, $i) -eq 0xCC -and [BitConverter]::ToUInt32($Bytes, $i + 4) -eq 2684354562) {
+            [PSCustomObject]@{
+                Columns = [BitConverter]::ToInt16($Bytes, $i + 16); Rows = [BitConverter]::ToInt16($Bytes, $i + 18)
+                FontSize = [BitConverter]::ToUInt32($Bytes, $i + 32) -shr 16
+                FontWeight = [BitConverter]::ToUInt32($Bytes, $i + 40)
+                FontName = [Text.Encoding]::Unicode.GetString($Bytes, $i + 44, 64).TrimEnd([char]0)
+                Background = [BitConverter]::ToUInt32($Bytes, $i + 140)
+            }
+        }
+    })
+    [PSCustomObject]@{
+        Target = $s.TargetPath; Arguments = $s.Arguments; Icon = $s.IconLocation
+        RunAsAdmin = (($Bytes[0x15] -band 0x20) -ne 0)
+        Console = $Blocks
+        EndsWithTerminator = ([BitConverter]::ToUInt32($Bytes, $Bytes.Length - 4) -eq 0)
+    }
 }
 $StartMenu = Join-Path $TestDir "StartMenu"; $Desktop = Join-Path $TestDir "Desktop"
 New-Item -ItemType Directory $StartMenu, $Desktop | Out-Null
@@ -90,6 +108,9 @@ Assert "Installed files are identical to the repository" { (Get-FileHash "$Dir\P
 $Link = Get-Shortcut "$Dir\PS-IPConfig.lnk"
 Assert "Shortcut in the folder starts the script with powershell.exe" { $Link.Target -like "*\WindowsPowerShell\v1.0\powershell.exe" -and $Link.Arguments -eq "-NoProfile -ExecutionPolicy Bypass -File `"$Dir\PS-IPConfig.ps1`"" }
 Assert "Shortcut runs as administrator" { $Link.RunAsAdmin }
+Assert "Icon installed and used by the shortcut" { (Test-Path "$Dir\PS-IPConfig.ico") -and $Link.Icon -eq "$Dir\PS-IPConfig.ico,0" }
+Assert "Console settings: Consolas 20 bold, 110x30, black background" { $c = $Link.Console; $c.Count -eq 1 -and $c[0].FontName -eq "Consolas" -and $c[0].FontSize -eq 20 -and $c[0].FontWeight -eq 700 -and $c[0].Columns -eq 110 -and $c[0].Rows -eq 30 -and $c[0].Background -eq 0x0C0C0C }
+Assert "The shortcut still ends with the terminating block" { $Link.EndsWithTerminator }
 Assert "Shortcut in the Start menu, not on the desktop" { (Test-Path "$StartMenu\PS-IPConfig.lnk") -and -not (Test-Path "$Desktop\PS-IPConfig.lnk") }
 Assert "No -Language when the language is the automatic one" { (Get-Shortcut "$StartMenu\PS-IPConfig.lnk").Arguments -notmatch "-Language" }
 Assert "Shows the installed version" { $Out -match "PS-IPConfig 9\.9\.9 is installed" }
@@ -102,6 +123,7 @@ $Out = Install @("Y", "", "1", "N") $Dir
 Assert "The installed version is shown" { $Out -match "PS-IPConfig \d+\.\d+\.\d+ is installed in" }
 Assert "Config.json is not changed" { (Get-Content "$Dir\Config.json" -Raw).Trim() -eq $ConfigText }
 Assert "Installed languages are suggested again" { $Global:Downloads -contains "https://raw.githubusercontent.com/martin-lindelow/PS-IPConfig/main/Languages/sv-SE/PS-IPConfig.psd1" }
+Assert "Updated shortcut has the console settings only once" { (Get-Shortcut "$Dir\PS-IPConfig.lnk").Console.Count -eq 1 -and (Get-Shortcut "$StartMenu\PS-IPConfig.lnk").Console.Count -eq 1 }
 Assert "Another language than the automatic one gives -Language" { (Get-Shortcut "$Dir\PS-IPConfig.lnk").Arguments -match "-Language en-US$" -and (Get-Shortcut "$StartMenu\PS-IPConfig.lnk").Arguments -match "-Language en-US$" }
 # Language from Config.json counts as the automatic one
 Set-Content "$Dir\Config.json" '{ "Language": "en-US" }'
@@ -124,10 +146,19 @@ Assert "0 installs only English" { @(Get-ChildItem "$Dir3\Languages" -Directory)
 Write-Output "`n[Windows language not available]"
 $Dir4 = Join-Path $TestDir "App4"; New-Item -ItemType Directory $Dir4 | Out-Null
 $Out = Install @("Y", "", "N") $Dir4 -WindowsLanguage "fi-FI"
-Assert "Message about the missing language with a link and PR request" { $Out -match "Finnish \(Finland\) \(fi-FI\), is not available yet" -and $Out -match "#adding-a-language" -and $Out -match "pull requests" }
+Assert "Message about the missing language with a link and PR request" { $Out -match "Finnish \(Finland\) \(fi-FI\) is not available yet" -and $Out -match "#adding-a-language" -and $Out -match "pull requests" }
 Assert "Nothing suggested: only English" { @(Get-ChildItem "$Dir4\Languages" -Directory).Name -join "," -eq "en-US" }
 $Out = Install @("Y", "", "", "N") (New-Item -ItemType Directory (Join-Path $TestDir "App5")).FullName -WindowsLanguage "sv-FI"
 Assert "Other region of an available language: no message" { $Out -notmatch "is not available" }
+$Dir7 = Join-Path $TestDir "App7"; New-Item -ItemType Directory $Dir7 | Out-Null
+# Windows in English with Swedish in the language settings: Swedish is suggested to install, English to use (Enter, Enter)
+$Out = Install @("Y", "", "", "N") $Dir7 -WindowsLanguage "en-US" -OtherLanguages @("sv-SE", "en-US")
+Assert "English Windows, Swedish in the language settings: Swedish installed" { (Test-Path "$Dir7\Languages\sv-SE\PS-IPConfig.psd1") -and -not (Test-Path "$Dir7\Languages\de-DE") -and $Out -notmatch "is not available" }
+Assert "English Windows: the display language is suggested for the shortcut" { (Get-Shortcut "$Dir7\PS-IPConfig.lnk").Arguments -notmatch "-Language" }
+$Dir8 = Join-Path $TestDir "App8"; New-Item -ItemType Directory $Dir8 | Out-Null
+$Out = Install @("Y", "", "N") $Dir8 -WindowsLanguage "en-US" -OtherLanguages @("fi-FI")
+Assert "English Windows, Finnish in the language settings: message about Finnish" { $Out -match "Finnish \(Finland\) \(fi-FI\) is not available yet" }
+Assert "Get-OtherWindowsLanguages returns the language settings" { ((Get-OtherWindowsLanguages) -join ",") -eq (@(Get-WinUserLanguageList | ForEach-Object { $_.LanguageTag }) -join ",") }
 
 Write-Output "`n[Errors]"
 $Global:NoRelease = $true
@@ -142,7 +173,18 @@ $Global:FailDownload = "*/sv-SE/*"
 Assert "Failed download: error" { try { Install @("Y", "") $Dir2 | Out-Null; $false } catch { "$_" -match "Download failed" } }
 Assert "Failed download: the installed files are not changed" { (Get-Content "$Dir2\PS-IPConfig.ps1" -Raw).Trim() -eq '$ScriptVersion = "0.0.1"' }
 Assert "Failed download: no temporary folder left" { @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter "PS-IPConfig-install-*").Count -eq 0 }
+$Global:FailDownload = "*/PS-IPConfig.ico"
+$Dir6 = Join-Path $TestDir "App6"; New-Item -ItemType Directory $Dir6 | Out-Null
+$Out = Install @("Y", "0", "N") $Dir6
+Assert "Icon missing: installed anyway, with the PowerShell icon" { $Out -match "icon could not be downloaded" -and (Test-Path "$Dir6\PS-IPConfig.ps1") -and (Get-Shortcut "$Dir6\PS-IPConfig.lnk").Icon -notmatch "PS-IPConfig\.ico" }
 $Global:FailDownload = ""
+
+Write-Output "`n[Icon file]"
+$IconBytes = [IO.File]::ReadAllBytes((Join-Path $RepoRoot "PS-IPConfig.ico"))
+$IconSizes = @(for ($i = 0; $i -lt [BitConverter]::ToUInt16($IconBytes, 4); $i++) { $w = $IconBytes[6 + 16 * $i]; if ($w -eq 0) { 256 } else { $w } })
+Assert "PS-IPConfig.ico has sizes from 16 to 256 px" { [BitConverter]::ToUInt16($IconBytes, 2) -eq 1 -and $IconSizes -contains 16 -and $IconSizes -contains 32 -and $IconSizes -contains 256 }
+Add-Type -AssemblyName System.Drawing
+Assert "Windows can read the icon" { $Icon = New-Object Drawing.Icon (Join-Path $RepoRoot "PS-IPConfig.ico"), 32, 32; $Icon.Width -eq 32 }
 
 Remove-Item $TestDir -Recurse -Force
 Write-Output "`nResult: $Script:Pass passed, $Script:Fail failed"

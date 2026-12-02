@@ -35,7 +35,7 @@ The installer:
 - downloads the latest version of the script, with English;
 - lists the other available languages and suggests your Windows display language. If your language is missing, it shows how you can add it (see *Adding a language*);
 - asks which language to use, if you installed more than one;
-- creates a **PS-IPConfig** shortcut in the folder, and if you want in the Start menu and on the desktop. The shortcut starts the script as administrator.
+- creates a **PS-IPConfig** shortcut in the folder, and if you want in the Start menu and on the desktop. The shortcut has its own icon, starts the script as administrator and opens the window with a larger bold font (Consolas 20). To change the font or window size, right-click the window's title bar and choose **Properties**. The change is saved in the shortcut, until the installer is run again.
 
 No administrator rights are needed to install, unless the folder requires it (e.g. `C:\Program Files`).
 

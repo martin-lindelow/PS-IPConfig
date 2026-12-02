@@ -43,7 +43,7 @@ param(
 )
 
 # Version of the script. Raise it before a release; the release tag must be v<version> (see RELEASING.md)
-$ScriptVersion = "1.0.0"
+$ScriptVersion = "1.1.0"
 
 ## Paths
 $ScriptPath = $PSScriptRoot

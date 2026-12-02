@@ -6,7 +6,7 @@ This is the maintainer routine for publishing a new version.
 
 | What | Where the installer gets it |
 |------|-----------------------------|
-| `PS-IPConfig.ps1`, `README.md`, `LICENSE`, `Config.example.json` | The latest release (the tag `v<version>`) |
+| `PS-IPConfig.ps1`, `PS-IPConfig.ico`, `README.md`, `LICENSE`, `Config.example.json` | The latest release (the tag `v<version>`) |
 | English texts (`Languages/en-US`) | The latest release, so they always match the script |
 | Other languages (`Languages/<code>`) | The `main` branch, so new and improved translations reach users without a new release |
 
@@ -17,6 +17,8 @@ If a language on `main` lacks a text that the released script uses (or has texts
 ```
 https://github.com/martin-lindelow/PS-IPConfig/releases/latest/download/Install-PSIPConfig.cmd
 ```
+
+The icon `PS-IPConfig.ico` is created by `Tools\New-Icon.ps1`. Change the drawing there and run it again, instead of editing the icon by hand.
 
 ## Version numbers
 
