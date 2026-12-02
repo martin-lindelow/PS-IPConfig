@@ -7,6 +7,7 @@ Skriptet passar dig som ofta byter nät, till exempel när du kopplar upp dig mo
 ## Funktioner
 
 - **Favoriter**: spara DHCP- och statiska konfigurationer (IP, subnätmask, gateway, en eller flera DNS-servrar) med eget namn.
+- **Grupper**: samla favoriter i egna undermenyer, t.ex. en per kontor eller kund.
 - **Valda nätverkskort med alias**: bara de kort du valt visas, med aktuell IP-adress och DHCP-status.
 - **Manuell IP**: ange en IP-adress direkt utan att först skapa en favorit.
 - **Historik**: de 5 senast tillämpade statiska inställningarna (även manuellt inmatade) sparas automatiskt och kan väljas igen eller sparas som favorit.
@@ -80,10 +81,10 @@ Wi-Fi   192.168.48.20/22   DHCP     GW 192.168.48.1
 
 Välj nätverkskort att konfigurera
 ------------------------------------
-# Alias  Nätverkskort
-- -----  ------------
-1 Kontor Ethernet
-2 Wi-Fi  Wi-Fi
+# Alias
+- -----
+1 Kontor
+2 Wi-Fi
 M. Hantera nätverkskort, favoriter och IP-historik
 Q. Avsluta
 ------------------------------------
@@ -108,6 +109,7 @@ Välj favorit
 1 Standard DHCP          DHCP    -                -           -
 2 EXEMPEL - Statisk      Statisk 192.168.1.100/24 192.168.1.1 8.8.8.8, 1.1.1.1
 3 EXEMPEL - Utan gateway Statisk 192.168.0.10/24  -           -
+4 Kontor Stockholm >     Grupp   2 favoriter
 N. Ange IP-adress manuellt
 H. Välj från IP-historik (2 poster)
 Q. Tillbaka
@@ -115,9 +117,50 @@ Q. Tillbaka
 ```
 
 - **Siffra**: tillämpar favoriten direkt. Kortets nya IP visas efteråt.
+- **Grupp** (rad som slutar med `>`): öppnar gruppens favoriter, se *Grupper* nedan.
 - **N**: ange IP-adress, subnätmask, gateway och DNS för hand (`Q` vid IP-adressen avbryter). Inställningen sparas i historiken.
 - **H**: öppnar IP-historiken (visas bara när historiken har poster, se nedan).
 - **Q**: tillbaka till startsidan.
+
+### Grupper
+
+Favoriter som har fältet `Group` i `Config.json` visas inte direkt i listan, utan samlas under en grupprad (`Kontor Stockholm >`). Favoriter utan grupp visas först, sedan grupperna i den ordning de först förekommer i filen. Grupperaden är grön om kortets nuvarande inställning finns i gruppen.
+
+```
+--- KONFIGURERA KONTOR (ETHERNET) > KONTOR STOCKHOLM ---
+
+Välj favorit i Kontor Stockholm
+------------------------------------
+# Namn               Typ     IP-adress     Gateway   DNS
+- ----               ---     ---------     -------   ---
+1 Stockholm PLC      Statisk 10.10.1.50/24 -         -
+2 Stockholm Switchar Statisk 10.10.2.50/24 10.10.2.1 8.8.8.8
+Q. Tillbaka
+------------------------------------
+```
+
+- **Siffra**: tillämpar favoriten.
+- **Q**: tillbaka till favoritlistan.
+
+`N` och `H` finns bara i favoritlistans översta nivå.
+
+Gruppen väljs när du skapar en favorit, både via *Lägg till favorit* och när du sparar från historiken. Efter namnet visas:
+
+```
+Välj grupp för favoriten
+------------------------------------
+1 Ingen grupp
+2 Kontor Stockholm
+N. Ny grupp
+Q. Avbryt
+------------------------------------
+```
+
+- **Siffra**: ingen grupp, eller en befintlig grupp.
+- **N**: ange namnet på en ny grupp. Finns gruppen redan (oavsett stora/små bokstäver) används den befintliga.
+- **Q**: avbryter, favoriten sparas inte.
+
+Gruppen kan också sättas eller ändras för hand med fältet `Group` i `Config.json` (se *Konfigurationsfilen*). En grupp finns så länge minst en favorit tillhör den. Gruppnamn jämförs utan hänsyn till stora/små bokstäver.
 
 ### IP-historik (H)
 
@@ -143,9 +186,9 @@ Q. Tillbaka
 |-----|-------------|
 | 1. Lägg till nätverkskort | Välj ett kort på datorn och ge det ett alias. Kortet visas sedan på startsidan. |
 | 2. Radera nätverkskort | Tar bort kortet från listan. Kortets IP-inställningar ändras inte. |
-| 3. Lägg till favorit | Ny DHCP- eller statisk konfiguration. |
-| 4. Spara favorit från IP-historik | Välj en post i historiken, ändra den om du vill och ge den ett namn (se *Spara som favorit* nedan). Poster som redan är favoriter sparas inte igen. |
-| 5. Radera favorit | Tar bort en sparad favorit (efter bekräftelse). |
+| 3. Lägg till favorit | Ny DHCP- eller statisk konfiguration, med valfri grupp. |
+| 4. Spara favorit från IP-historik | Välj en post i historiken, ändra den om du vill, ge den ett namn och välj grupp (se *Spara som favorit* nedan). Poster som redan är favoriter sparas inte igen. |
+| 5. Radera favorit | Tar bort en sparad favorit (efter bekräftelse). Alla favoriter visas i en lista, med kolumnen *Grupp* om grupper används. |
 | 6. Radera från IP-historik | Visar historiken. Välj en post för att radera den, eller `A` för att radera hela historiken (efter bekräftelse). |
 | Q. Tillbaka | Tillbaka till startsidan. |
 
@@ -165,6 +208,8 @@ Ange standard gateway (Standardvärde: '10.10.0.1') ('-' = ingen): -
 Ange DNS-server, flera separeras med kommatecken (Standardvärde: '8.8.8.8') ('-' = ingen):
 Ange namn för favoriten (t.ex. Kontor Statisk): PLC-labb
 ```
+
+Därefter väljs grupp (se *Grupper*).
 
 - **Enter** behåller värdet.
 - **`-`** tar bort gateway eller DNS.
@@ -199,6 +244,15 @@ Inställningarna sparas i `Config.json` i samma mapp som skriptet (UTF-8). Filen
             "SubnetMask": "255.255.255.0",
             "Gateway": "",
             "DNSServer": "8.8.8.8, 1.1.1.1"
+        },
+        {
+            "Name": "Stockholm PLC",
+            "Group": "Kontor Stockholm",
+            "Type": "Static",
+            "IPAddress": "10.10.1.50",
+            "SubnetMask": "255.255.255.0",
+            "Gateway": "",
+            "DNSServer": ""
         }
     ],
     "History": []
@@ -210,6 +264,7 @@ Inställningarna sparas i `Config.json` i samma mapp som skriptet (UTF-8). Filen
 | `NetworkAdapters[].Name` | Kortets namn i Windows (som i `Get-NetAdapter`). |
 | `NetworkAdapters[].Alias` | Namnet som visas i menyn. |
 | `FavoriteConfigurations[].Type` | `DHCP` eller `Static`. |
+| `FavoriteConfigurations[].Group` | Valfri. Favoriter med samma gruppnamn visas i en egen undermeny. Utelämna eller lämna tom för att visa favoriten direkt i listan. |
 | `IPAddress`, `SubnetMask` | Krävs för `Static`. Masken anges i punktformat, t.ex. `255.255.255.0`. |
 | `Gateway` | Valfri. Lämna tom (`""`) om nätet saknar gateway. |
 | `DNSServer` | En eller flera adresser separerade med kommatecken. Tom återställer DNS. |

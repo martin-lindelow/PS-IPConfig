@@ -20,6 +20,24 @@
             "SubnetMask": "255.255.255.0",
             "Gateway": "",
             "DNSServer": ""
+        },
+        {
+            "Name": "Stockholm PLC",
+            "Group": "Kontor Stockholm",
+            "Type": "Static",
+            "IPAddress": "10.10.1.50",
+            "SubnetMask": "255.255.255.0",
+            "Gateway": "",
+            "DNSServer": ""
+        },
+        {
+            "Name": "Stockholm Switchar",
+            "Group": "Kontor Stockholm",
+            "Type": "Static",
+            "IPAddress": "10.10.2.50",
+            "SubnetMask": "255.255.255.0",
+            "Gateway": "10.10.2.1",
+            "DNSServer": "8.8.8.8"
         }
     ],
     "History": []

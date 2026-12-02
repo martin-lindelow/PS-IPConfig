@@ -667,7 +667,82 @@ function Get-FavoriteDisplayList {
 
     for ($i = 0; $i -lt $Favorites.Count; $i++) {
         $Favorite = $Favorites[$i]
-        Get-ConfigDisplayItem $Favorite -Name $Favorite.Name -Index $i -Source "Favorite"
+        $Item = Get-ConfigDisplayItem $Favorite -Name $Favorite.Name -Index $i -Source "Favorite"
+        $Item | Add-Member -NotePropertyName Grupp -NotePropertyValue (Get-FavoriteGroup $Favorite)
+        $Item
+    }
+}
+
+# Funktion som ger favoritens grupp (egenskapen "Group" i Config.json), eller "" om den saknar grupp
+function Get-FavoriteGroup {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Favorite
+    )
+
+    return "$($Favorite.Group)".Trim()
+}
+
+# Funktion som ger favoritgruppernas namn i den ordning de först förekommer i listan
+function Get-FavoriteGroupNames {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [AllowEmptyCollection()]
+        [object[]]$Favorites
+    )
+
+    $Names = @()
+    foreach ($Favorite in $Favorites) {
+        $Group = Get-FavoriteGroup $Favorite
+        # -notcontains jämför utan hänsyn till stora/små bokstäver, "kontor" och "Kontor" blir samma grupp
+        if ($Group -and $Names -notcontains $Group) { $Names += $Group }
+    }
+    return $Names
+}
+
+# Funktion som bygger favoritlistan för ett kort, med färger (se Get-ConfigRowColor)
+# Utan -Group: favoriter utan grupp, följt av en rad per grupp (Source = "Group")
+# Med -Group: favoriterna i den gruppen
+function Get-FavoriteMenuList {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [AllowEmptyCollection()]
+        [object[]]$Favorites,
+
+        [Parameter(Mandatory=$false)]
+        [string]$Group = "",
+
+        [Parameter(Mandatory=$true)]
+        [hashtable]$InterfaceInfo,
+
+        [Parameter(Mandatory=$true)]
+        [string]$AdapterName
+    )
+
+    $AllItems = @(Get-FavoriteDisplayList $Favorites)
+    foreach ($Item in $AllItems) {
+        $Item | Add-Member -NotePropertyName RowColor -NotePropertyValue (Get-ConfigRowColor $Favorites[$Item.Index] $InterfaceInfo $AdapterName)
+    }
+
+    # Favoriterna på den här nivån (-eq jämför utan hänsyn till stora/små bokstäver)
+    $AllItems | Where-Object { $_.Grupp -eq $Group }
+
+    # På översta nivån: en rad per grupp, grön om kortets nuvarande inställning finns i gruppen
+    if (-not $Group) {
+        foreach ($GroupName in (Get-FavoriteGroupNames $Favorites)) {
+            $GroupItems = @($AllItems | Where-Object { $_.Grupp -eq $GroupName })
+            $Count = $GroupItems.Count
+            [PSCustomObject]@{
+                Namn = "$GroupName >"
+                Typ = "Grupp"
+                "IP-adress" = if ($Count -eq 1) { "1 favorit" } else { "$Count favoriter" }
+                Gateway = ""
+                DNS = ""
+                Source = "Group"
+                Group = $GroupName
+                RowColor = if (@($GroupItems | Where-Object { $_.RowColor -eq "Green" }).Count -gt 0) { "Green" } else { "" }
+            }
+        }
     }
 }
 
@@ -943,6 +1018,37 @@ function Read-FavoriteName {
     return $Name
 }
 
+# Funktion som låter användaren välja grupp för en ny favorit: ingen grupp, en befintlig eller en ny (N)
+# Returnerar gruppnamnet, "" för ingen grupp eller $null om användaren avbryter (Q)
+function Read-FavoriteGroup {
+    $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
+    $Groups = @(Get-FavoriteGroupNames $Favorites)
+
+    $Options = @([PSCustomObject]@{ Grupp = "Ingen grupp"; Value = "" })
+    foreach ($Group in $Groups) { $Options += [PSCustomObject]@{ Grupp = $Group; Value = $Group } }
+
+    $ExtraOptions = [ordered]@{ N = "Ny grupp" }
+    $Choice = Read-UserChoice $Options -Title "Välj grupp för favoriten" -DisplayProperties @("Grupp") -ExtraOptions $ExtraOptions -QuitText "Avbryt"
+
+    # En bokstav returneras som text, annars det valda objektet
+    if ($Choice -isnot [string]) { return $Choice.Value }
+    if ($Choice -eq "Q") { return $null }
+
+    $NewGroup = Read-RequiredInput "Ange namn för den nya gruppen"
+    # Finns gruppen redan (oavsett stora/små bokstäver) används den befintliga stavningen
+    $Existing = @($Groups | Where-Object { $_ -eq $NewGroup })
+    if ($Existing.Count -gt 0) { return $Existing[0] }
+    return $NewGroup
+}
+
+# Funktion som skriver ut att en favorit lagts till, med grupp om den har en
+function Write-FavoriteAdded {
+    param([string]$Name, [string]$Group)
+    $Text = "`nFavoriten '$Name' lades till"
+    if ($Group) { $Text += " i gruppen '$Group'" }
+    Write-Host "$Text." -ForegroundColor Green
+}
+
 # Funktion som visar historiken som en lista och låter användaren välja en post
 # Med -AdapterName färgas raderna som i favoritlistan (grön = kortets nuvarande, röd = IP används av annat kort)
 # Returnerar vald post (display-objekt med Index och Favorit), en bokstav från ExtraOptions eller "Q"
@@ -1004,18 +1110,23 @@ function Save-HistoryAsFavorite {
     }
 
     $Name = Read-FavoriteName
-    $NewFavorite = [PSCustomObject]@{
-        Name = $Name
-        Type = "Static"
-        IPAddress = $Entry.IPAddress
-        SubnetMask = $Entry.SubnetMask
-        Gateway = $Entry.Gateway
-        DNSServer = $Entry.DNSServer
+    $Group = Read-FavoriteGroup
+    if ($null -eq $Group) {
+        Write-Notice "Favoriten sparades inte." -ForegroundColor Yellow
+        return
     }
 
+    $NewFavorite = [ordered]@{ Name = $Name }
+    if ($Group) { $NewFavorite.Group = $Group }
+    $NewFavorite.Type = "Static"
+    $NewFavorite.IPAddress = $Entry.IPAddress
+    $NewFavorite.SubnetMask = $Entry.SubnetMask
+    $NewFavorite.Gateway = $Entry.Gateway
+    $NewFavorite.DNSServer = $Entry.DNSServer
+
     $Favorites = @($Global:ConfigData.FavoriteConfigurations | Where-Object { $null -ne $_ })
-    $Global:ConfigData.FavoriteConfigurations = $Favorites + $NewFavorite
-    Write-Host "`nFavoriten '$Name' lades till." -ForegroundColor Green
+    $Global:ConfigData.FavoriteConfigurations = $Favorites + [PSCustomObject]$NewFavorite
+    Write-FavoriteAdded $Name $Group
     Save-ConfigData $Global:ConfigData
 }
 
@@ -1230,11 +1341,15 @@ function Add-Favorite {
 
     # Namnet får inte finnas sedan tidigare
     $Name = Read-FavoriteName
-
-    $NewConfig = [ordered]@{
-        Name = $Name
-        Type = $TypeChoice.Type
+    $Group = Read-FavoriteGroup
+    if ($null -eq $Group) {
+        Write-Notice "Favoriten lades inte till." -ForegroundColor Yellow
+        return
     }
+
+    $NewConfig = [ordered]@{ Name = $Name }
+    if ($Group) { $NewConfig.Group = $Group }
+    $NewConfig.Type = $TypeChoice.Type
 
     if ($TypeChoice.Type -eq "Static") {
         $StaticConfig = Read-StaticConfig
@@ -1250,7 +1365,7 @@ function Add-Favorite {
 
     # Lägg till i konfigurationen och spara
     $Global:ConfigData.FavoriteConfigurations = $Favorites + [PSCustomObject]$NewConfig
-    Write-Host "`nFavoriten '$Name' lades till." -ForegroundColor Green
+    Write-FavoriteAdded $Name $Group
     Save-ConfigData $Global:ConfigData
 }
 
@@ -1312,8 +1427,11 @@ function Remove-Favorite {
         return
     }
 
-    $FavoriteList = Get-FavoriteDisplayList $Favorites
-    $RemoveChoice = Read-UserChoice $FavoriteList -Title "Välj favorit att radera" -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -QuitText "Tillbaka"
+    # Alla favoriter i en lista. Kolumnen Grupp visas bara om någon favorit har en grupp
+    $FavoriteList = @(Get-FavoriteDisplayList $Favorites)
+    $Columns = @("Namn", "Typ", "IP-adress", "Gateway", "DNS")
+    if (@(Get-FavoriteGroupNames $Favorites).Count -gt 0) { $Columns = @("Grupp") + $Columns }
+    $RemoveChoice = Read-UserChoice $FavoriteList -Title "Välj favorit att radera" -DisplayProperties $Columns -ShowTitles $true -QuitText "Tillbaka"
 
     # "Q" returneras som text
     if ($RemoveChoice -is [string]) { return }
@@ -1399,7 +1517,7 @@ function Select-ConfiguredAdapter {
     }
 
     $ExtraOptions = [ordered]@{ M = "Hantera nätverkskort, favoriter och IP-historik" }
-    $AdapterChoice = Read-UserChoice @($AdapterList) -Title "Välj nätverkskort att konfigurera" -DisplayProperties @("Alias", "Nätverkskort") -ShowTitles $true -ExtraOptions $ExtraOptions -QuitText "Avsluta"
+    $AdapterChoice = Read-UserChoice @($AdapterList) -Title "Välj nätverkskort att konfigurera" -DisplayProperties @("Alias") -ShowTitles $true -ExtraOptions $ExtraOptions -QuitText "Avsluta"
 
     # "M" eller "Q" returneras som text
     if ($AdapterChoice -is [string]) { return $AdapterChoice }
@@ -1426,21 +1544,38 @@ function Apply-Configuration {
     $FromHistory = $false
     $SaveableHistory = $false
     $SelectedConfig = $null
+    # Aktuell favoritgrupp ("" = översta nivån)
+    $CurrentGroup = ""
     do {
-        Write-Title $Title -TitleColor "Cyan" -HighlightAdapter $SelectedAdapter.Name
+        $ScreenTitle = if ($CurrentGroup) { "$Title > $CurrentGroup" } else { $Title }
+        Write-Title $ScreenTitle -TitleColor "Cyan" -HighlightAdapter $SelectedAdapter.Name
         $InterfaceInfo = Get-NetworkInterfaceInfo
 
-        # Favoriterna: grön = kortets nuvarande inställning, röd = IP-adressen används av ett annat kort
-        $ChoiceList = @(Get-FavoriteDisplayList $Favorites)
-        foreach ($Item in $ChoiceList) {
-            $Item | Add-Member -NotePropertyName RowColor -NotePropertyValue (Get-ConfigRowColor $Favorites[$Item.Index] $InterfaceInfo $SelectedAdapter.Name)
+        # Favoriterna (och grupperna på översta nivån):
+        # grön = kortets nuvarande inställning, röd = IP-adressen används av ett annat kort
+        $ChoiceList = @(Get-FavoriteMenuList $Favorites -Group $CurrentGroup -InterfaceInfo $InterfaceInfo -AdapterName $SelectedAdapter.Name)
+
+        # N och H finns på översta nivån, H bara när det finns historik
+        $ExtraOptions = [ordered]@{}
+        if (-not $CurrentGroup) {
+            $ExtraOptions["N"] = "Ange IP-adress manuellt"
+            if ($History.Count -gt 0) { $ExtraOptions["H"] = "Välj från IP-historik ($($History.Count) poster)" }
         }
 
-        # H visas bara när det finns historik
-        $ExtraOptions = [ordered]@{ N = "Ange IP-adress manuellt" }
-        if ($History.Count -gt 0) { $ExtraOptions["H"] = "Välj från IP-historik ($($History.Count) poster)" }
+        $ChoiceTitle = if ($CurrentGroup) { "Välj favorit i $CurrentGroup" } else { "Välj favorit" }
+        $ConfigChoice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
 
-        $ConfigChoice = Read-UserChoice $ChoiceList -Title "Välj favorit" -DisplayProperties @("Namn", "Typ", "IP-adress", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText "Tillbaka"
+        # Q i en grupp: tillbaka till översta nivån
+        if ($CurrentGroup -and $ConfigChoice -is [string]) {
+            $CurrentGroup = ""
+            continue
+        }
+
+        # En grupp valdes: visa dess favoriter
+        if ($ConfigChoice -isnot [string] -and $ConfigChoice.Source -eq "Group") {
+            $CurrentGroup = $ConfigChoice.Group
+            continue
+        }
 
         if ($ConfigChoice -is [string]) {
             switch ($ConfigChoice) {
