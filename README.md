@@ -107,11 +107,13 @@ If there is no `Config.json` next to the script, a wizard starts:
 
 ### Current IP at the top
 
-At the top of every screen, under the heading *Current IP*, the added adapters are listed with current IP address, type (DHCP or static) and gateway, so you always see the current state. The adapter you are working with is highlighted in green. Adapters that are missing or disabled are shown as *(missing or disabled)*.
+At the top of every screen, under the heading *Current IP*, the added adapters are listed with current IP address, type (DHCP or static) and gateway, so you always see the current state. If an adapter has a static IP that matches a favorite (same IP address and subnet mask), the favorite's name is shown last on the line. If several favorites match, the first one is shown with the number of others, e.g. *Office (+1)*. The adapter you are working with is highlighted in green. Adapters that are missing or disabled are shown as *(missing or disabled)*.
+
+The current IP is read when a menu is shown. If it changes while a menu is waiting, e.g. when an adapter gets an address from the DHCP server a few seconds after you chose DHCP, choose **R** or just press Enter on the start page or in the favorite list to update it.
 
 ```
 --- CURRENT IP ---
-Office  192.168.1.100/24   Static   GW 192.168.1.1
+Office  192.168.1.100/24   Static   GW 192.168.1.1     EXAMPLE - Static
 Wi-Fi   192.168.48.20/22   DHCP     GW 192.168.48.1
 ```
 
@@ -121,7 +123,7 @@ The script starts directly in the list of your network adapters:
 
 ```
 --- CURRENT IP ---
-Office  192.168.1.100/24   Static   GW 192.168.1.1
+Office  192.168.1.100/24   Static   GW 192.168.1.1     EXAMPLE - Static
 Wi-Fi   192.168.48.20/22   DHCP     GW 192.168.48.1
 
 --- IP CONFIGURATION MENU ---
@@ -133,19 +135,21 @@ Choose network adapter to configure
 1 Office
 2 Wi-Fi
 M. Manage network adapters, favorites and IP history
+R. Refresh the current IP
 Q. Quit
 ------------------------------------
 ```
 
 - **Number**: choose an adapter (see the next section).
 - **M**: opens the manage menu.
+- **R** or only Enter: shows the page again with the current IP.
 - **Q**: quits the script.
 
 ### Choose configuration
 
 When you have chosen an adapter, the favorites are shown. The rows are color-coded:
 
-- **Green**: the adapter's current setting.
+- **Green**: the adapter's current setting (for static IP: the same IP address and subnet mask).
 - **Red**: the IP address is already used by another adapter. If you choose it, a warning shows which adapter it is, and you can cancel. The same check is made for manually entered addresses.
 
 ```
@@ -159,6 +163,7 @@ Choose favorite
 4 Stockholm office >     Group   2 favorites
 N. Enter IP address manually
 H. Choose from IP history (2 entries)
+R. Refresh the current IP
 Q. Back
 ------------------------------------
 ```
@@ -167,6 +172,7 @@ Q. Back
 - **Group** (row ending with `>`): opens the group's favorites, see *Groups* below.
 - **N**: enter IP address, subnet mask, gateway and DNS by hand (`Q` at the IP address cancels). The setting is saved in the history.
 - **H**: opens the IP history (only shown when the history has entries, see below).
+- **R** or only Enter: shows the list again with the current IP.
 - **Q**: back to the start page.
 
 ### Groups
@@ -182,11 +188,13 @@ Choose favorite in Stockholm office
 - ----               ----    ----------    -------   ---
 1 Stockholm PLC      Static  10.10.1.50/24 -         -
 2 Stockholm switches Static  10.10.2.50/24 10.10.2.1 8.8.8.8
+R. Refresh the current IP
 Q. Back
 ------------------------------------
 ```
 
 - **Number**: applies the favorite.
+- **R** or only Enter: shows the group again with the current IP.
 - **Q**: back to the favorite list.
 
 `N` and `H` are only available at the top level of the favorite list.
@@ -203,7 +211,7 @@ Q. Cancel
 ------------------------------------
 ```
 
-- **Number**: no group, or an existing group.
+- **Number**: no group, or an existing group. Just Enter chooses *No group*.
 - **N**: enter the name of a new group. If the group already exists (regardless of upper/lower case), the existing one is used.
 - **Q**: cancels, the favorite is not saved.
 

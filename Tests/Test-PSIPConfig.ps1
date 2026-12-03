@@ -362,10 +362,48 @@ Assert "New group with an existing name uses the existing spelling" { @($Global:
 $Count = @($Global:ConfigData.FavoriteConfigurations).Count
 Run @("1", "Cancel group", "q") { Add-Favorite }
 Assert "Q at group cancels the new favorite" { @($Global:ConfigData.FavoriteConfigurations).Count -eq $Count }
+Run @("1", "Enter group", "<Enter>") { Add-Favorite }
+Assert "Enter at group = No group" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Enter group" -and $f.PSObject.Properties.Name -notcontains "Group" }
+Assert "The group prompt shows the default value" { $Global:LastPrompt -like "*(Default: '1')" }
 $Global:ConfigData.History = @([PSCustomObject]@{ Type = "Static"; IPAddress = "10.3.0.77"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = ""; Timestamp = "2026-12-02 10:00" })
 # The group list: 1 No group, 2 Kontor Stockholm, 3 Kontor Göteborg, 4 Kontor Malmö
 Run @("1", "N", "Gbg historik", "3") { Add-FavoriteFromHistory }
 Assert "Favorite from history in a group" { $f = @($Global:ConfigData.FavoriteConfigurations)[-1]; $f.Name -eq "Gbg historik" -and $f.Group -eq "Kontor Göteborg" -and $f.IPAddress -eq "10.3.0.77" }
+$Global:ConfigData.History = @()
+
+Write-Output "`n[Refresh and favorite name in the status]"
+$Global:Net = @{}
+New-NetMock "Ethernet" -Dhcp "Disabled" -IP "10.5.0.10" -Prefix 24
+$Global:ConfigData.NetworkAdapters = @([PSCustomObject]@{ Name = "Ethernet"; Alias = "Kabel" })
+$Global:ConfigData.FavoriteConfigurations = @(
+    [PSCustomObject]@{ Name = "Kontor"; Type = "Static"; IPAddress = "10.5.0.10"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = "" },
+    [PSCustomObject]@{ Name = "Fel mask"; Type = "Static"; IPAddress = "10.5.0.10"; SubnetMask = "255.255.0.0"; Gateway = ""; DNSServer = "" },
+    [PSCustomObject]@{ Name = "DHCP"; Type = "DHCP" },
+    [PSCustomObject]@{ Name = "Kontor 2"; Group = "G"; Type = "Static"; IPAddress = "10.5.0.10"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = "" },
+    [PSCustomObject]@{ Name = "Labb"; Group = "G"; Type = "Static"; IPAddress = "10.6.0.10"; SubnetMask = "255.255.255.0"; Gateway = ""; DNSServer = "" })
+$Favs = @($Global:ConfigData.FavoriteConfigurations)
+$Info = (Get-NetworkInterfaceInfo)["Ethernet"]
+Assert "Same IP but another subnet mask is not active" { (Test-ConfigActive $Favs[0] $Info) -and -not (Test-ConfigActive $Favs[1] $Info) }
+Assert "Unknown prefix length: only the IP address is compared" { Test-ConfigActive $Favs[1] ([PSCustomObject]@{ IPAddress = "10.5.0.10"; PrefixLength = $null; DHCP = $false }) }
+Assert "Favorite name: first match and the number of others" { (Get-ActiveFavoriteText $Info $Favs) -eq "Kontor (+1)" }
+Assert "Favorite name: one match" { (Get-ActiveFavoriteText $Info @($Favs[0], $Favs[1], $Favs[4])) -eq "Kontor" }
+Assert "Favorite name: none for DHCP, a missing adapter or no match" { (Get-ActiveFavoriteText ([PSCustomObject]@{ IPAddress = "10.5.0.10"; PrefixLength = 24; DHCP = $true }) $Favs) -eq "" -and (Get-ActiveFavoriteText $null $Favs) -eq "" -and (Get-ActiveFavoriteText $Info @($Favs[4])) -eq "" }
+$StatusText = (Write-IPStatus 6>&1 | Out-String)
+Assert "The status shows the favorite name last on the line" { $StatusText -match "Kabel\s+10\.5\.0\.10/24\s+Static\s+Kontor \(\+1\)" }
+$Global:ConfigData.FavoriteConfigurations = @($Favs[4])
+$StatusText = (Write-IPStatus 6>&1 | Out-String)
+Assert "No matching favorite: the line ends after the type" { $StatusText -match "(?m)Kabel\s+10\.5\.0\.10/24\s+Static\r?$" }
+$Global:ConfigData.FavoriteConfigurations = $Favs
+$Global:Calls.Clear()
+# Start page: Enter, R, then Q: the page is drawn three times
+Run @("<Enter>", "r", "q") { Start-MainMenu }
+Assert "The start page prompt shows R as the default value" { $Global:LastPrompt -like "*(Default: 'R')" }
+Assert "Start page: Enter and R draw the page again" { @($Global:Calls | Where-Object { $_ -eq "Clear-Host" }).Count -eq 3 -and -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" }) }
+$Global:Calls.Clear()
+# Kabel, group G (row 4), R and Enter stay in the group, row 2 in the group = Labb (at the top level row 2 is Fel mask), quit
+Run @("1", "4", "r", "<Enter>", "2", "q") { Start-MainMenu }
+Assert "Favorite list: R and Enter stay in the group" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.6.0.10/24 GW=" -and @($Global:Calls | Where-Object { $_ -eq "Clear-Host" }).Count -ge 5 }
+Assert "Enter is still invalid in menus without refresh" { (Run @("<Enter>", "1") { Read-UserChoice $Objs -DisplayProperties @("A") }).A -eq "one" }
 $Global:ConfigData.History = @()
 
 Write-Output "`n[Counts in singular/plural]"

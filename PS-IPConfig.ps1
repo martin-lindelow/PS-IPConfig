@@ -179,6 +179,7 @@ function Write-IPStatus {
     if ($Adapters.Count -eq 0) { return }
 
     if (-not $InterfaceInfo) { $InterfaceInfo = Get-NetworkInterfaceInfo }
+    $Favorites = @(Get-ConfigList Favorites)
 
     $AliasWidth = ($Adapters | ForEach-Object { "$($_.Alias)".Length } | Measure-Object -Maximum).Maximum
 
@@ -190,8 +191,9 @@ function Write-IPStatus {
         $Info = $InterfaceInfo[$Adapter.Name]
 
         if ($Info) {
+            # Last on the line: the name of the favorite with the adapter's static IP, if any
             $GatewayText = if ($Info.Gateway -ne "-") { "GW $($Info.Gateway)" } else { "" }
-            $StatusText = "{0,-18} {1,-8} {2}" -f (Format-AddressText $Info), (Format-DHCPText $Info.DHCP), $GatewayText
+            $StatusText = "{0,-18} {1,-8} {2,-18} {3}" -f (Format-AddressText $Info), (Format-DHCPText $Info.DHCP), $GatewayText, (Get-ActiveFavoriteText $Info $Favorites)
         } else {
             $StatusText = $UIText.AdapterMissing
         }
@@ -585,7 +587,12 @@ function Read-UserChoice {
 
         # Property of the Choices objects holding the row color (e.g. "Green"), empty = default color
         [Parameter(Mandatory=$false)]
-        [string]$ColorProperty
+        [string]$ColorProperty,
+
+        # Choice used when the user only presses Enter, as if it had been typed (e.g. "R" = refresh, "1" = the first row).
+        # Shown in the prompt as the default value. Empty = an empty input is invalid
+        [Parameter(Mandatory=$false)]
+        [string]$EmptyChoice
     )
 
     # Initialize variables
@@ -682,10 +689,15 @@ function Read-UserChoice {
     if ($MaxChoice -ge $MinChoice) { $ValidTexts += "$MinChoice-$MaxChoice" }
     $ValidTexts += @($ExtraOptions.Keys)
     $ChoiceText = if ($ValidTexts.Count -gt 0) { $UIText.ChoiceOrQ -f ($ValidTexts -join ", ") } else { "Q" }
+    $ChoicePrompt = $UIText.EnterChoice -f $ChoiceText
+    if ($EmptyChoice) { $ChoicePrompt += " " + ($UIText.DefaultValueHint -f $EmptyChoice) }
 
     # User choice
     while ($true) {
-        $Choice = (Read-Host ($UIText.EnterChoice -f $ChoiceText)).Trim()
+        $Choice = (Read-Host $ChoicePrompt).Trim()
+
+        # Only Enter: the default choice
+        if ($Choice -eq "" -and $EmptyChoice) { $Choice = $EmptyChoice }
 
         # Q chosen
         if ($Choice -eq 'Q') {
@@ -892,7 +904,7 @@ function Get-ConfigDisplayItem {
 }
 
 # Checks whether a favorite/history entry matches the adapter's current setting
-# DHCP: the adapter has DHCP enabled. Static: the adapter has a static IP with the same address
+# DHCP: the adapter has DHCP enabled. Static: the adapter has a static IP with the same address and subnet mask
 function Test-ConfigActive {
     param(
         [Parameter(Mandatory=$true, Position=0)]
@@ -905,7 +917,32 @@ function Test-ConfigActive {
 
     if (-not $Info) { return $false }
     if ($Config.Type -eq "DHCP") { return ($Info.DHCP -eq $true) }
-    return ($Info.DHCP -eq $false -and $Info.IPAddress -eq $Config.IPAddress)
+    if ($Info.DHCP -ne $false -or $Info.IPAddress -ne $Config.IPAddress) { return $false }
+
+    # The same subnet mask too (when the adapter's prefix length is known)
+    if ($Info.PrefixLength -and $Config.SubnetMask) {
+        return ((Convert-MaskToPrefix $Config.SubnetMask) -eq $Info.PrefixLength)
+    }
+    return $true
+}
+
+# Name of the static favorite that matches the adapter's current setting (see Test-ConfigActive), e.g. "Office".
+# With several matching favorites: "Office (+1)". Empty for DHCP, a missing adapter or when no favorite matches
+function Get-ActiveFavoriteText {
+    param(
+        [Parameter(Mandatory=$false, Position=0)]
+        [psobject]$Info,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [AllowEmptyCollection()]
+        [object[]]$Favorites
+    )
+
+    if (-not $Info -or $Info.DHCP -ne $false) { return "" }
+    $Names = @($Favorites | Where-Object { $_.Type -eq "Static" -and (Test-ConfigActive $_ $Info) } | ForEach-Object { $_.Name })
+    if ($Names.Count -eq 0) { return "" }
+    if ($Names.Count -eq 1) { return $Names[0] }
+    return "{0} (+{1})" -f $Names[0], ($Names.Count - 1)
 }
 
 # Checks whether an IP address is already used by an adapter other than $AdapterName
@@ -1121,8 +1158,9 @@ function Read-FavoriteGroup {
     $Options = @([PSCustomObject]@{ Group = $UIText.NoGroup; Value = "" })
     foreach ($Group in $Groups) { $Options += [PSCustomObject]@{ Group = $Group; Value = $Group } }
 
+    # Only Enter = 1 (no group)
     $ExtraOptions = [ordered]@{ N = $UIText.NewGroup }
-    $Choice = Read-UserChoice $Options -Title $UIText.ChooseGroup -DisplayProperties @("Group") -ExtraOptions $ExtraOptions -QuitText $UIText.Cancel
+    $Choice = Read-UserChoice $Options -Title $UIText.ChooseGroup -DisplayProperties @("Group") -ExtraOptions $ExtraOptions -QuitText $UIText.Cancel -EmptyChoice "1"
 
     # A letter is returned as text, otherwise the chosen object
     if ($Choice -isnot [string]) { return $Choice.Value }
@@ -1597,10 +1635,11 @@ function Select-ConfiguredAdapter {
         Write-Host $UIText.NoAdaptersAdded -ForegroundColor Yellow
     }
 
-    $ExtraOptions = [ordered]@{ M = $UIText.ManageOption }
-    $AdapterChoice = Read-UserChoice @($AdapterList) -Title $UIText.ChooseAdapter -DisplayProperties @("Alias") -ShowTitles $true -ExtraOptions $ExtraOptions -QuitText $UIText.Quit
+    # R (or only Enter) draws the page again with the current IP
+    $ExtraOptions = [ordered]@{ M = $UIText.ManageOption; R = $UIText.RefreshOption }
+    $AdapterChoice = Read-UserChoice @($AdapterList) -Title $UIText.ChooseAdapter -DisplayProperties @("Alias") -ShowTitles $true -ExtraOptions $ExtraOptions -QuitText $UIText.Quit -EmptyChoice "R"
 
-    # "M" or "Q" is returned as text
+    # "M", "R" or "Q" is returned as text
     if ($AdapterChoice -is [string]) { return $AdapterChoice }
 
     return $AvailableAdapters[$AdapterChoice.Index]
@@ -1638,16 +1677,21 @@ function Select-AdapterConfig {
         # green = the adapter's current setting, red = the IP address is used by another adapter
         $ChoiceList = @(Get-FavoriteMenuList $Favorites -Group $CurrentGroup -InterfaceInfo $InterfaceInfo -AdapterName $Adapter.Name)
 
-        # N and H are available at the top level, H only when there is history
+        # N and H are available at the top level, H only when there is history. R (or only Enter) everywhere
         $ExtraOptions = [ordered]@{}
         if (-not $CurrentGroup) {
             $ExtraOptions["N"] = $UIText.EnterManualIP
             if ($History.Count -gt 0) { $ExtraOptions["H"] = $UIText.ChooseFromHistory -f (Format-Count $History.Count "History") }
         }
+        $ExtraOptions["R"] = $UIText.RefreshOption
 
         $ChoiceTitle = if ($CurrentGroup) { $UIText.ChooseFavoriteInGroup -f $CurrentGroup } else { $UIText.ChooseFavorite }
-        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Name", "Type", "Address", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText $UIText.Back
+        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Name", "Type", "Address", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText $UIText.Back -EmptyChoice "R"
 
+        if ($Choice -eq "R") {
+            # Draw the list again (same group) with the current IP
+            continue
+        }
         if ($Choice -isnot [string]) {
             if ($Choice.Source -eq "Group") {
                 # A group was chosen: show its favorites
@@ -1895,7 +1939,8 @@ function Set-DHCP {
     Write-Host ($UIText.DhcpSet -f $AdapterName) -ForegroundColor Green
 }
 
-# Main loop: the start page with the adapter list. Choose adapter -> choose configuration, M -> manage menu, Q -> quit
+# Main loop: the start page with the adapter list. Choose adapter -> choose configuration, M -> manage menu,
+# R or only Enter -> the page is drawn again with the current IP, Q -> quit
 function Start-MainMenu {
     do {
         $Choice = Select-ConfiguredAdapter
