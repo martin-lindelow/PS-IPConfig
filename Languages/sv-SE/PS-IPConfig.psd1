@@ -43,6 +43,7 @@
     ChooseAdapter           = 'Välj nätverkskort att konfigurera'
     ManageOption            = 'Hantera nätverkskort, favoriter och IP-historik'
     NoAdaptersAdded         = 'Inga nätverkskort är tillagda. Välj M för att lägga till.'
+    RefreshOption           = 'Uppdatera aktuell IP'
 
     # Choose configuration for an adapter
     ConfigureTitle          = 'Konfigurera {0}'

@@ -43,6 +43,7 @@
     ChooseAdapter           = 'Choose network adapter to configure'
     ManageOption            = 'Manage network adapters, favorites and IP history'
     NoAdaptersAdded         = 'No network adapters added. Choose M to add one.'
+    RefreshOption           = 'Refresh the current IP'
 
     # Choose configuration for an adapter
     ConfigureTitle          = 'Configure {0}'

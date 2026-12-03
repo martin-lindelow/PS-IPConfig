@@ -11,6 +11,9 @@ function Global:Set-Inputs { param([string[]]$Values) $Global:InputQueue.Clear()
 function Global:Read-Host { param([Parameter(Position=0)]$Prompt)
     if ($Global:InputQueue.Count -eq 0) { throw "INPUT QUEUE EMPTY at prompt: $Prompt" }
     $Value = [string]$Global:InputQueue.Dequeue()
+    $Global:LastPrompt = "$Prompt"
+    # "<Enter>" is an intended empty answer (e.g. Enter = refresh in a menu)
+    if ($Value -eq "<Enter>") { return "" }
     # An empty answer in a menu is always a mistake in the test (e.g. an Enter that is no longer asked for)
     # (the menu prompt is recognized from the current language's EnterChoice text)
     if ($Value -eq "" -and "$Prompt" -like (($UIText.EnterChoice -replace '\{0\}.*$') + "*")) { throw "EMPTY MENU CHOICE at prompt: $Prompt" }
@@ -20,9 +23,9 @@ function Global:Clear-Host { [void]$Global:Calls.Add("Clear-Host") }
 function Global:Start-Sleep { param($Seconds, $Milliseconds) }
 function Global:Out-Host { process {} }
 
-function Global:New-NetMock { param($Alias, $Dhcp = "Enabled", $IP = $null, $Gateway = $null, [string[]]$Stores = @("ActiveStore"))
+function Global:New-NetMock { param($Alias, $Dhcp = "Enabled", $IP = $null, $Gateway = $null, [string[]]$Stores = @("ActiveStore"), $Prefix = $null)
     $a = New-Object System.Collections.ArrayList; $r = New-Object System.Collections.ArrayList
-    if ($IP) { foreach ($s in $Stores) { [void]$a.Add(@{ IP = $IP; Store = $s }) } }
+    if ($IP) { foreach ($s in $Stores) { [void]$a.Add(@{ IP = $IP; Store = $s; Prefix = $Prefix }) } }
     if ($Gateway) { foreach ($s in $Stores) { [void]$r.Add(@{ NextHop = $Gateway; Store = $s }) } }
     $Global:Net[$Alias] = @{ Dhcp = $Dhcp; Addresses = $a; Routes = $r; Dns = @() }
 }
