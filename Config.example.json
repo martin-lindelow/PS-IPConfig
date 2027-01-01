@@ -28,7 +28,8 @@
             "IPAddress": "10.10.1.50",
             "SubnetMask": "255.255.255.0",
             "Gateway": "",
-            "DNSServer": ""
+            "DNSServer": "",
+            "PingAddress": "10.10.1.1"
         },
         {
             "Name": "Stockholm switches",

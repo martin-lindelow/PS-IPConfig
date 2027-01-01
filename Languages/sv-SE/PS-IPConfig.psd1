@@ -17,6 +17,7 @@
     ColumnFavorite          = 'Favorit'
     ColumnAdapter           = 'Nätverkskort'
     ColumnOption            = 'Alternativ'
+    ColumnPing              = 'Ping-adress'
 
     # Input and menus
     PressEnter              = 'Tryck [Enter] för att fortsätta'
@@ -42,6 +43,7 @@
     MainTitle               = 'IP-konfigurationsmeny'
     ChooseAdapter           = 'Välj nätverkskort att konfigurera'
     ManageOption            = 'Hantera nätverkskort, favoriter och IP-historik'
+    PingOption              = 'Test-ping (ändrar ingenting)'
     NoAdaptersAdded         = 'Inga nätverkskort är tillagda. Välj M för att lägga till.'
     RefreshOption           = 'Uppdatera aktuell IP'
 
@@ -62,6 +64,20 @@
     HistoryEntryName        = 'Historik {0}'
     IPInUse                 = "IP-adressen {0} används redan av kortet '{1}'."
     UseAnyway               = "Vill du ändå använda den på '{0}'?"
+    # Disable, enable and restart an adapter (D/E in the favorite list)
+    DisableAdapterOption    = 'Avaktivera nätverkskortet'
+    RestartAdapterOption    = 'Starta om nätverkskortet (avaktivera och aktivera)'
+    EnableAdapterOption     = 'Aktivera nätverkskortet'
+    AdapterIsDisabled       = "Nätverkskortet '{0}' är avaktiverat."
+    AdapterNotFound         = "Nätverkskortet '{0}' finns inte på datorn."
+    Disabling               = 'Avaktiverar {0}...'
+    Enabling                = 'Aktiverar {0}...'
+    Restarting              = 'Startar om {0}...'
+    AdapterDisabled         = "Nätverkskortet '{0}' avaktiverades."
+    AdapterEnabled          = "Nätverkskortet '{0}' aktiverades."
+    AdapterRestarted        = "Nätverkskortet '{0}' startades om."
+    AdapterLinkWait         = 'Det kan ta några sekunder innan kortet har anslutning och en adress.'
+    AdapterPowerError       = 'Ett fel inträffade:'
 
     # Applying a configuration
     Applying                = 'Tillämpar: {0} på {1}...'
@@ -81,6 +97,19 @@
     SettingDhcp             = 'Ställer in DHCP'
     DhcpSet                 = "Nätverkskort '{0}' är nu inställt på DHCP (Automatisk IP)."
 
+    # Test ping (after a change, or P on the start page)
+    TestPingQuestion        = 'Vill du göra en test-ping?'
+    PingTitle               = 'Test-ping'
+    ChoosePingAdapter       = 'Välj nätverkskort att testa'
+    PingManualOption        = 'Ange en adress att pinga'
+    PingFavoriteOption      = 'Välj bland favoriter'
+    EnterPingAddress        = 'Ange adressen att pinga'
+    Pinging                 = 'Pingar {0}...'
+    PingReply               = 'Svar från {0}: {1} ms'
+    PingNoReply             = 'Inget svar'
+    PingResultOk            = 'Ping OK: {0} av {1} svar.'
+    PingResultFailed        = 'Inget svar från {0}.'
+
     # Static IP input
     EnterIPAddress          = 'Ange IP-adress'
     EnterSubnetMask         = 'Ange subnätmask'
@@ -89,6 +118,7 @@
     GatewayInvalid          = 'Gatewayen måste ligga i samma subnät som IP-adressen och får inte vara samma adress.'
 
     # Favorites
+    EnterFavoritePingAddress = 'Ange en adress för test-ping, annars föreslås gatewayen'
     EnterFavoriteName       = 'Ange namn för favoriten (t.ex. Kontor Statisk)'
     FavoriteNameTaken       = "Det finns redan en favorit med namnet '{0}'."
     ChooseGroup             = 'Välj grupp för favoriten'
@@ -119,6 +149,7 @@
     AddAdapterTitle         = 'Lägg till nätverkskort'
     AddAdapterBody          = 'Välj vilka nätverkskort som ska visas i listan på startsidan.'
     ChooseNewAdapter        = 'Välj ett nätverkskort att lägga till'
+    AddAllAdapters          = 'Lägg till alla (kortets namn som alias)'
     ReadingIP               = 'Läser in IP-adresser...'
     EnterAlias              = "Ange ett alias för '{0}'."
     AllAdaptersAdded        = 'Alla nätverkskort på systemet är redan tillagda.'

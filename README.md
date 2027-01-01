@@ -14,11 +14,12 @@ The script is made for anyone who changes networks often, for example when conne
 
 - **Favorites**: save DHCP and static configurations (IP, subnet mask, gateway, one or more DNS servers) under your own name.
 - **Groups**: collect favorites in submenus, e.g. one per office or customer.
-- **Selected adapters with aliases**: only the adapters you choose are shown, with current IP address, type (DHCP or static) and gateway.
+- **Selected adapters with aliases**: only the adapters you choose are shown, with current IP address, type (DHCP or static) and gateway. Adapters can be disabled, enabled and restarted from the script.
 - **Manual IP**: enter an IP address directly without creating a favorite first.
 - **History**: the 5 most recently applied static settings (manual ones too) are saved automatically and can be reused or saved as favorites.
 - **Current IP always visible**: at the top of every screen. The active configuration is highlighted in green, and addresses already used by another adapter in red.
 - **Wizard**: if the configuration file is missing, a wizard guides you through creating it on first start.
+- **Test ping**: after a change, or at any time with **P**, test the connection with a ping to the gateway or an address of your choice.
 - **Validation**: IP addresses, subnet masks and gateway (must be in the same subnet as the IP address) are checked before anything is saved.
 - **Restarts as administrator**: when started without admin rights, the script restarts itself through UAC.
 - **Languages**: English and Swedish, more can be added. The language follows Windows by default and can be chosen in the installer, with `-Language` or in `Config.json`.
@@ -108,14 +109,15 @@ Translations are very welcome as pull requests!
 
 If there is no `Config.json` next to the script, a wizard starts:
 
-1. Choose one or more network adapters in the list and give each an alias (e.g. *Office* or *PLC network*). Choose `0` when you are done.
+1. Choose one or more network adapters in the list and give each an alias (e.g. *Office* or *PLC network*). Choose `0` when you are done, or **A** to add all the remaining adapters with the adapter name as alias.
 2. Choose whether to add the example configuration *EXAMPLE - Static*. *Standard DHCP* is always added.
+3. A summary is shown. Press Enter to go to the start page.
 
 ### Current IP at the top
 
 At the top of every screen, under the heading *Current IP*, the added adapters are listed with current IP address, type (DHCP or static) and gateway, so you always see the current state. If an adapter has a static IP that matches a favorite (same IP address and subnet mask), the favorite's name is shown last on the line. If several favorites match, the first one is shown with the number of others, e.g. *Office (+1)*. The adapter you are working with is highlighted in green. Adapters that are missing or disabled are shown as *(missing or disabled)*.
 
-The current IP is read when a menu is shown. If it changes while a menu is waiting, e.g. when an adapter gets an address from the DHCP server a few seconds after you chose DHCP, choose **R** or just press Enter on the start page or in the favorite list to update it.
+The current IP is read when a menu is shown. If it changes while a menu is waiting, e.g. when an adapter gets an address from the DHCP server a few seconds after you chose DHCP, choose **R** on the start page or in the favorite list to update it (on the start page, just Enter does the same).
 
 ```
 --- CURRENT IP ---
@@ -141,13 +143,15 @@ Choose network adapter to configure
 1 Office
 2 Wi-Fi
 M. Manage network adapters, favorites and IP history
+P. Test ping (changes nothing)
 R. Refresh the current IP
 Q. Quit
 ------------------------------------
 ```
 
-- **Number**: choose an adapter (see the next section).
+- **Number**: choose an adapter (see the next section). Disabled adapters can also be chosen, to enable them (see *Disable, enable and restart an adapter*).
 - **M**: opens the manage menu.
+- **P**: a ping menu that tests the connection without changing anything (see *Ping without changing anything* below).
 - **R** or only Enter: shows the page again with the current IP.
 - **Q**: quits the script.
 
@@ -169,19 +173,45 @@ Choose favorite
 4 Stockholm office >     Group   2 favorites
 N. Enter IP address manually
 H. Choose from IP history (2 entries)
+D. Disable the adapter
+E. Restart the adapter (disable and enable)
 R. Refresh the current IP
 Q. Back
 ------------------------------------
 ```
 
-- **Number**: applies the favorite directly. The adapter's new IP is shown briefly, then the script returns to the start page. If something goes wrong, the script waits for Enter so you can read the error.
+- **Number**: applies the favorite directly. The adapter's new IP is shown and you are asked about a test ping (see *Test ping* below), then the script returns to the start page. If something goes wrong, the script waits for Enter so you can read the error.
 - **Group** (row ending with `>`): opens the group's favorites, see *Groups* below.
-- **N**: enter IP address, subnet mask, gateway and DNS by hand (`Q` at the IP address cancels). The setting is saved in the history.
+- **N** or only Enter: enter IP address, subnet mask, gateway and DNS by hand (`Q` at the IP address cancels). The setting is saved in the history.
 - **H**: opens the IP history (only shown when the history has entries, see below).
-- **R** or only Enter: shows the list again with the current IP.
+- **D** / **E**: disables or restarts the adapter (see *Disable, enable and restart an adapter* below).
+- **R**: shows the list again with the current IP.
 - **Q**: back to the start page.
 
-### Groups
+### Disable, enable and restart an adapter (D/E)
+
+In the favorite list of an adapter:
+
+- **D**: disables the adapter right away (no question). The adapter is still shown on the start page, as *(missing or disabled)* in the status.
+- **E**: restarts the adapter, i.e. disables and enables it again in one step (`Restart-NetAdapter`). Useful when an adapter has got stuck, e.g. without an address from the DHCP server.
+
+If you choose a disabled adapter on the start page, only **E. Enable the adapter** is available, since no IP settings can be made on a disabled adapter:
+
+```
+--- CONFIGURE OFFICE (ETHERNET) ---
+
+The adapter 'Office' is disabled.
+
+Choose action
+------------------------------------
+E. Enable the adapter
+Q. Back
+------------------------------------
+```
+
+After enabling or restarting, it takes a few seconds before the adapter has a connection and an address. You are asked about a test ping (see *Test ping* below), then the script returns to the start page. An adapter that is no longer on the computer gives a message and you return to the start page.
+
+Note that disabling the adapter you are connected through (e.g. via Remote Desktop or VPN) breaks the connection. **E** enables the adapter again by itself.
 
 Favorites with the `Group` field in `Config.json` are not shown directly in the list, but collected under a group row (`Stockholm office >`). Favorites without a group are listed first, then the groups in the order they first appear in the file. A group row is green if the adapter's current setting is in that group.
 
@@ -194,16 +224,18 @@ Choose favorite in Stockholm office
 - ----               ----    ----------    -------   ---
 1 Stockholm PLC      Static  10.10.1.50/24 -         -
 2 Stockholm switches Static  10.10.2.50/24 10.10.2.1 8.8.8.8
+N. Enter IP address manually
 R. Refresh the current IP
 Q. Back
 ------------------------------------
 ```
 
 - **Number**: applies the favorite.
-- **R** or only Enter: shows the group again with the current IP.
+- **N** or only Enter: enter the IP address manually, e.g. if the address you were looking for is not saved in the group.
+- **R**: shows the group again with the current IP.
 - **Q**: back to the favorite list.
 
-`N` and `H` are only available at the top level of the favorite list.
+`H`, `D` and `E` are only available at the top level of the favorite list.
 
 The group is chosen when you create a favorite, both with *Add favorite* and when saving from the history. After the name, this is shown:
 
@@ -245,9 +277,9 @@ Q. Back
 
 | Option | Description |
 |--------|-------------|
-| 1. Add network adapter | Choose an adapter on the computer and give it an alias. The adapter is then shown on the start page. |
+| 1. Add network adapter | Choose an adapter on the computer and give it an alias. The adapter is then shown on the start page. **A** adds all adapters not yet added, with the adapter name as alias. |
 | 2. Remove network adapter | Removes the adapter from the list. The adapter's IP settings are not changed. |
-| 3. Add favorite | New DHCP or static configuration. For static, you enter the IP settings first, then name and group. |
+| 3. Add favorite | New DHCP or static configuration. For static, you enter the IP settings first. Then an optional address for the test ping, the name and the group. |
 | 4. Save favorite from IP history | Choose a history entry, edit it if you like, give it a name and choose a group (see *Save as favorite* below). Entries that are already favorites are not saved again. |
 | 5. Remove favorite | Removes a saved favorite (after confirmation). All favorites are shown in one list, with a *Group* column if groups are used. |
 | 6. Remove from IP history | Shows the history. Choose an entry to remove it, or `A` to remove the whole history (after confirmation). |
@@ -267,6 +299,7 @@ Enter IP address (Default: '10.10.0.5') (Q to cancel): 10.10.0.6
 Enter subnet mask (Default: '255.255.255.0'):
 Enter default gateway (Default: '10.10.0.1') ('-' = none): -
 Enter DNS server, separate multiple with commas (Default: '8.8.8.8') ('-' = none):
+Enter an address for the test ping, otherwise the gateway is suggested (leave empty to skip): 10.10.0.20
 Enter a name for the favorite (e.g. Office static): PLC lab
 ```
 
@@ -282,10 +315,63 @@ The history entry itself is not changed.
 
 - **Static IP**: DHCP is disabled, existing IPv4 addresses and the default gateway are removed (both current and saved/persistent settings), and the new address, gateway and DNS servers are set. The setting is saved in the history.
 - **DHCP**: if the adapter has a static IP, it is removed and DHCP is enabled. DNS is set to be obtained automatically. If the adapter already uses DHCP, the address is not touched.
+- **Unplugged adapter** (no cable or no network): Windows does not save a static address made with `New-NetIPAddress` on an unplugged adapter, so the address, mask, gateway and DHCP setting are set with `netsh` instead. The result is the same, and the setting applies when the cable is connected.
 
 Only IPv4 is affected. IPv6 is not changed.
 
-## Configuration file
+### Test ping
+
+When a configuration has been applied, you are asked whether to test it with a ping:
+
+```
+Do you want to run a test ping? (Y/N) (Default: 'Y'):
+Enter the address to ping (Default: '10.10.1.1'):
+
+Pinging 10.10.1.1...
+No reply
+Reply from 10.10.1.1: 2 ms
+Reply from 10.10.1.1: 1 ms
+Reply from 10.10.1.1: 1 ms
+Ping OK: 3 of 4 replies.
+```
+
+- **Suggested address**: the favorite's `PingAddress`, otherwise the gateway. `PingAddress` is asked for when you create a favorite (leave it empty to use the gateway), or can be set in `Config.json`. With DHCP, the gateway the adapter has right now.
+- **Default answer**: `Y` if there is an address to suggest, otherwise `N`. Just Enter gives the default.
+- **Address**: Enter uses the suggested address, or type another one. If nothing is suggested, an empty address skips the ping.
+- **Result**: 4 pings, about one per second. A new static IP can take a second or two before it works, so a few missing replies at the start are normal. The result stays on the screen until you press Enter.
+
+No ping is offered if applying the configuration failed.
+
+### Ping without changing anything (P)
+
+**P** on the start page opens a ping menu. Nothing is changed on the adapters:
+
+```
+Choose network adapter to test
+------------------------------------
+# Alias  Ping address
+- -----  ------------
+1 Office 10.10.1.1
+2 Wi-Fi  192.168.48.1
+N. Enter an address to ping
+F. Choose from favorites
+Q. Back
+------------------------------------
+```
+
+- **Number**: pings the address in the *Ping address* column: the `PingAddress` of a favorite that is active on the adapter, otherwise the adapter's gateway.
+- **N** or only Enter: enter the address to ping.
+- **F**: the same favorite list as when changing IP (with groups), with a *Ping address* column. Only shown when there are favorites. When you choose a favorite, its IP address and subnet mask are shown on a screen of their own, so you can see what the address should look like, and you are asked for the address to ping. Enter pings the favorite's `PingAddress`, otherwise its gateway:
+
+  ```
+  --- TEST PING > STOCKHOLM PLC ---
+  IP: 10.10.1.50  Mask: 255.255.255.0  Gateway: -  DNS: -
+
+  Enter the address to ping (Default: '10.10.1.1') (Q to cancel):
+  ```
+- **Q**: back to the start page.
+
+The result is the same as above. After Enter you are back on the start page. If there is nothing to ping (*Ping address* is `-`), the address is asked for; `Q` or an empty address goes back to the ping menu.
 
 The settings are stored in `Config.json` in the same folder as the script (UTF-8). The file can be edited by hand, but the easiest way is to use the manage menu (`M`).
 
@@ -313,7 +399,8 @@ The settings are stored in `Config.json` in the same folder as the script (UTF-8
             "IPAddress": "10.10.1.50",
             "SubnetMask": "255.255.255.0",
             "Gateway": "",
-            "DNSServer": ""
+            "DNSServer": "",
+            "PingAddress": "10.10.1.1"
         }
     ],
     "History": []
@@ -330,6 +417,7 @@ The settings are stored in `Config.json` in the same folder as the script (UTF-8
 | `IPAddress`, `SubnetMask` | Required for `Static`. The mask is given in dotted format, e.g. `255.255.255.0`. |
 | `Gateway` | Optional. Leave empty (`""`) if the network has no gateway. |
 | `DNSServer` | One or more addresses separated by commas. Empty resets DNS. |
+| `PingAddress` | Optional. IPv4 address suggested for the test ping after the favorite is applied, e.g. a PLC. Asked for when the favorite is created. Without it the gateway is suggested. |
 | `History` | Managed automatically by the script (max 5 entries). |
 
 To start over, delete `Config.json` and the wizard starts on the next run.
@@ -342,7 +430,8 @@ To start over, delete `Config.json` and the wizard starts on the next run.
 | *"Could not find a release of PS-IPConfig on GitHub"* | The installer could not reach GitHub. Check the internet connection (and proxy), and try again. |
 | *"...cannot be loaded because running scripts is disabled on this system"* | Start with `-ExecutionPolicy Bypass` (see Usage) or run `Unblock-File` on the script. |
 | *"The language files are missing"* | The `Languages` folder is missing next to the script. Run the installer again. |
-| An adapter is shown as *(missing or disabled)* and cannot be chosen | The adapter is disabled, renamed, removed or not connected (e.g. a USB adapter). Enable it, or remove it and add it again with `M`. |
+| An adapter is shown as *(missing or disabled)* | The adapter is disabled, renamed or removed (e.g. an unplugged USB adapter). Choose it on the start page and **E** to enable it. If it is not found on the computer, remove it and add it again with `M`. |
+| *"Inconsistent parameters PolicyStore PersistentStore and Dhcp Enabled"* | Happened in version 1.2.0 and earlier when a static IP was set on an unplugged adapter. Fixed: unplugged adapters are now set with `netsh`. Choose the setting again; the leftover address from the failed attempt is removed. |
 | *"Error loading the configuration"* | `Config.json` contains invalid JSON. Fix the file or delete it to run the wizard again. |
 | Non-ASCII characters (e.g. å, ä, ö) are shown incorrectly | Save the script and `Config.json` as UTF-8 with BOM if you edit them in another editor. |
 

@@ -514,11 +514,20 @@ function Read-IPv4Input {
 function Read-YesNo {
     param(
         [Parameter(Mandatory=$true, Position=0)]
-        [string]$Prompt
+        [string]$Prompt,
+
+        # Answer used when the user only presses Enter (shown in the prompt). Empty = an answer is required
+        [Parameter(Mandatory=$false)]
+        [ValidateSet("", "Y", "N")]
+        [string]$Default = ""
     )
 
+    $FullPrompt = "$Prompt (Y/N)"
+    if ($Default) { $FullPrompt += " " + ($UIText.DefaultValueHint -f $Default) }
+
     while ($true) {
-        $Answer = (Read-Host "$Prompt (Y/N)").Trim()
+        $Answer = (Read-Host $FullPrompt).Trim()
+        if ($Answer -eq "" -and $Default) { $Answer = $Default }
         if ($Answer -eq "Y") { return $true }
         if ($Answer -eq "N") { return $false }
         Write-Notice $UIText.InvalidYesNo -ForegroundColor Red
@@ -594,7 +603,11 @@ function Read-UserChoice {
         # Choice used when the user only presses Enter, as if it had been typed (e.g. "R" = refresh, "1" = the first row).
         # Shown in the prompt as the default value. Empty = an empty input is invalid
         [Parameter(Mandatory=$false)]
-        [string]$EmptyChoice
+        [string]$EmptyChoice,
+
+        # Do not write "(none)" when Choices is empty (for menus that only have letter options)
+        [Parameter(Mandatory=$false)]
+        [switch]$NoEmptyText
     )
 
     # Initialize variables
@@ -674,7 +687,7 @@ function Read-UserChoice {
                 Write-Host $TableLines[$Line]
             }
         }
-    } else {
+    } elseif (-not $NoEmptyText) {
         Write-Host " $($UIText.NoItems)"
     }
 
@@ -756,7 +769,13 @@ function Select-NewAdapter {
     Write-Host $UIText.ReadingIP
     $AdapterList = Format-IPList $AvailableNames
 
-    $Choice = Read-UserChoice $AdapterList -Title $Title -DisplayProperties @("Adapter", "CurrentIP", "Type", "Gateway") -ShowDone $ShowDone -ShowTitles $true -QuitText $QuitText
+    $ExtraOptions = [ordered]@{ A = $UIText.AddAllAdapters }
+    $Choice = Read-UserChoice $AdapterList -Title $Title -DisplayProperties @("Adapter", "CurrentIP", "Type", "Gateway") -ShowDone $ShowDone -ShowTitles $true -QuitText $QuitText -ExtraOptions $ExtraOptions
+
+    # A: all the listed adapters at once, with the adapter name as alias
+    if ($Choice -is [string] -and $Choice -eq "A") {
+        return @($AvailableNames | ForEach-Object { [PSCustomObject]@{ Name = $_; Alias = $_ } })
+    }
 
     # "Q" or "D" is returned as text
     if ($Choice -is [string]) { return $Choice }
@@ -814,7 +833,7 @@ function Get-FavoriteGroupNames {
     return $Names
 }
 
-# Builds the favorite list for an adapter, with colors (see Get-ConfigRowColor)
+# Builds the favorite list for an adapter, with colors (see Get-ConfigRowColor). Without -AdapterName there are no colors
 # Without -Group: favorites without a group, followed by one row per group (Source = "Group")
 # With -Group: the favorites in that group
 function Get-FavoriteMenuList {
@@ -826,16 +845,17 @@ function Get-FavoriteMenuList {
         [Parameter(Mandatory=$false)]
         [string]$Group = "",
 
-        [Parameter(Mandatory=$true)]
+        [Parameter(Mandatory=$false)]
         [hashtable]$InterfaceInfo,
 
-        [Parameter(Mandatory=$true)]
+        [Parameter(Mandatory=$false)]
         [string]$AdapterName
     )
 
     $AllItems = @(Get-FavoriteDisplayList $Favorites)
     foreach ($Item in $AllItems) {
-        $Item | Add-Member -NotePropertyName RowColor -NotePropertyValue (Get-ConfigRowColor $Favorites[$Item.Index] $InterfaceInfo $AdapterName)
+        $RowColor = if ($AdapterName) { Get-ConfigRowColor $Favorites[$Item.Index] $InterfaceInfo $AdapterName } else { "" }
+        $Item | Add-Member -NotePropertyName RowColor -NotePropertyValue $RowColor
     }
 
     # The favorites on this level (-eq is case-insensitive)
@@ -1030,7 +1050,9 @@ function Import-ConfigData {
         Write-Notice ($UIText.WizardStarting -f $ConfigFile) -ForegroundColor Yellow
         $Global:ConfigData = Get-DefaultConfig
         Save-ConfigData
-        Write-Notice ("`n" + ($UIText.ConfigSaved -f $ConfigFile)) -ForegroundColor Green
+        # Wait for Enter so the summary can be read before the start page is shown
+        Write-Host ("`n" + ($UIText.ConfigSaved -f $ConfigFile)) -ForegroundColor Green
+        Wait-Enter
         return
     }
 
@@ -1175,13 +1197,16 @@ function Read-FavoriteGroup {
     return $NewGroup
 }
 
-# Asks for name and group and saves a new favorite
+# Asks for ping address, name and group and saves a new favorite
 # $Config is a DHCP configuration (Type) or a static one (Type, IPAddress, SubnetMask, Gateway, DNSServer)
 function Save-NewFavorite {
     param(
         [Parameter(Mandatory=$true, Position=0)]
         [psobject]$Config
     )
+
+    # Address suggested for the test ping after the favorite is applied (empty = the gateway is suggested)
+    $PingAddress = Read-IPv4Input $UIText.EnterFavoritePingAddress -Optional
 
     $Name = Read-FavoriteName
     $Group = Read-FavoriteGroup
@@ -1199,6 +1224,8 @@ function Save-NewFavorite {
             $NewFavorite[$Property] = "$($Config.$Property)"
         }
     }
+    # PingAddress is only added if one was entered
+    if ($PingAddress) { $NewFavorite.PingAddress = $PingAddress }
 
     $Global:ConfigData.FavoriteConfigurations = @(Get-ConfigList Favorites) + [PSCustomObject]$NewFavorite
     Save-ConfigData
@@ -1373,9 +1400,12 @@ function Get-DefaultConfig {
             break
         }
 
-        # Add to the list
-        $SelectedAdapters += $Result
-        Write-Notice ($UIText.WizardAdapterAdded -f $Result.Name, $Result.Alias) -ForegroundColor Green
+        # Add to the list (A gives all the remaining adapters at once)
+        foreach ($Adapter in @($Result)) {
+            $SelectedAdapters += $Adapter
+            Write-Host ($UIText.WizardAdapterAdded -f $Adapter.Name, $Adapter.Alias) -ForegroundColor Green
+        }
+        Start-Sleep -Milliseconds 1500
 
     } while ($true)
 
@@ -1400,7 +1430,7 @@ function Get-DefaultConfig {
         Write-Host $UIText.ExampleSkipped -ForegroundColor Yellow
     }
 
-    Write-Notice $UIText.WizardDone -ForegroundColor Green
+    Write-Host $UIText.WizardDone -ForegroundColor Green
 
     # Create the complete configuration object
     return [PSCustomObject]@{
@@ -1428,9 +1458,14 @@ function Add-Adapter {
     # "Q" is returned as text
     if ($NewAdapter -is [string]) { return }
 
-    $Global:ConfigData.NetworkAdapters = $CurrentAdapters + $NewAdapter
+    # One adapter, or all of them with A
+    $NewAdapters = @($NewAdapter)
+    $Global:ConfigData.NetworkAdapters = $CurrentAdapters + $NewAdapters
     Save-ConfigData
-    Write-Notice ($UIText.AdapterAdded -f $NewAdapter.Name, $NewAdapter.Alias) -ForegroundColor Green
+    foreach ($Adapter in $NewAdapters) {
+        Write-Host ($UIText.AdapterAdded -f $Adapter.Name, $Adapter.Alias) -ForegroundColor Green
+    }
+    Start-Sleep -Milliseconds 1500
 }
 
 function Remove-Adapter {
@@ -1607,8 +1642,8 @@ function Show-ManageMenu {
 
 ## IP configuration
 
-# Start page: lists the configured adapters with current IP. M opens the manage menu, Q quits
-# Returns the chosen adapter (object with Name and Alias), "M" or "Q"
+# Start page: lists the configured adapters with current IP. M opens the manage menu, P a test ping, Q quits
+# Returns the chosen adapter (object with Name and Alias), "M", "P", "R" or "Q"
 function Select-ConfiguredAdapter {
     param(
         [Parameter(Mandatory=$false)]
@@ -1618,17 +1653,15 @@ function Select-ConfiguredAdapter {
     # The current IP of all adapters is shown at the top by Write-Title (missing or disabled adapters are marked there)
     Write-Title $Title -TitleColor "Cyan"
 
+    # All added adapters can be chosen, also disabled ones (they can be enabled with E). Whether an adapter
+    # is enabled is only checked when it is chosen (see Get-AdapterState)
     $ConfiguredAdapters = @(Get-ConfigList Adapters)
 
-    # Find which configured adapters exist and are enabled (fast, see Get-NetworkInterfaceInfo)
-    $InterfaceInfo = Get-NetworkInterfaceInfo
-    $AvailableAdapters = @($ConfiguredAdapters | Where-Object { $InterfaceInfo.ContainsKey($_.Name) })
-
     # (The column headers in the menu come from Get-ColumnLabel)
-    $AdapterList = for ($i = 0; $i -lt $AvailableAdapters.Count; $i++) {
+    $AdapterList = for ($i = 0; $i -lt $ConfiguredAdapters.Count; $i++) {
         [PSCustomObject]@{
-            Alias = $AvailableAdapters[$i].Alias
-            Adapter = $AvailableAdapters[$i].Name
+            Alias = $ConfiguredAdapters[$i].Alias
+            Adapter = $ConfiguredAdapters[$i].Name
             Index = $i
         }
     }
@@ -1637,18 +1670,88 @@ function Select-ConfiguredAdapter {
         Write-Host $UIText.NoAdaptersAdded -ForegroundColor Yellow
     }
 
-    # R (or only Enter) draws the page again with the current IP
-    $ExtraOptions = [ordered]@{ M = $UIText.ManageOption; R = $UIText.RefreshOption }
+    # P tests with a ping, R (or only Enter) draws the page again with the current IP
+    $ExtraOptions = [ordered]@{ M = $UIText.ManageOption; P = $UIText.PingOption; R = $UIText.RefreshOption }
     $AdapterChoice = Read-UserChoice @($AdapterList) -Title $UIText.ChooseAdapter -DisplayProperties @("Alias") -ShowTitles $true -ExtraOptions $ExtraOptions -QuitText $UIText.Quit -EmptyChoice "R"
 
-    # "M", "R" or "Q" is returned as text
+    # "M", "P", "R" or "Q" is returned as text
     if ($AdapterChoice -is [string]) { return $AdapterChoice }
 
-    return $AvailableAdapters[$AdapterChoice.Index]
+    return $ConfiguredAdapters[$AdapterChoice.Index]
+}
+
+# Returns "Enabled", "Disabled" or "Missing" for an adapter. .NET (fast) only sees enabled adapters,
+# so Get-NetAdapter is only asked when .NET does not find the adapter
+function Get-AdapterState {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [string]$AdapterName
+    )
+
+    if ((Get-NetworkInterfaceInfo).ContainsKey($AdapterName)) { return "Enabled" }
+
+    $NetAdapter = Get-NetAdapter -Name $AdapterName -ErrorAction SilentlyContinue
+    if (-not $NetAdapter -or "$($NetAdapter.Status)" -eq "Not Present") { return "Missing" }
+    if ("$($NetAdapter.Status)" -eq "Disabled") { return "Disabled" }
+    return "Enabled"
+}
+
+# Disables (D), enables or restarts (E) an adapter. Restart-NetAdapter disables and enables in one step, so the
+# adapter is not left disabled if something goes wrong in between. After enabling, a test ping is offered
+function Invoke-AdapterPower {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Adapter,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [ValidateSet("Disable", "Enable", "Restart")]
+        [string]$Action
+    )
+
+    $Texts = @{
+        Disable = @($UIText.Disabling, $UIText.AdapterDisabled)
+        Enable  = @($UIText.Enabling, $UIText.AdapterEnabled)
+        Restart = @($UIText.Restarting, $UIText.AdapterRestarted)
+    }
+    Write-Host ("`n" + ($Texts[$Action][0] -f $Adapter.Alias)) -ForegroundColor Yellow
+
+    try {
+        switch ($Action) {
+            "Disable" { Disable-NetAdapter -Name $Adapter.Name -Confirm:$false -ErrorAction Stop }
+            "Enable"  { Enable-NetAdapter -Name $Adapter.Name -Confirm:$false -ErrorAction Stop }
+            "Restart" { Restart-NetAdapter -Name $Adapter.Name -Confirm:$false -ErrorAction Stop }
+        }
+    }
+    catch {
+        Write-Host ("`n" + $UIText.AdapterPowerError) -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        Wait-Enter
+        return
+    }
+
+    $DoneText = $Texts[$Action][1] -f $Adapter.Alias
+    if ($Action -eq "Disable") {
+        Write-Notice ("`n" + $DoneText) -ForegroundColor Green -SleepTime 2
+        return
+    }
+
+    # Enabled again: it takes a few seconds before the adapter has a connection and an address
+    Write-Host ("`n" + $DoneText) -ForegroundColor Green
+    Write-Host $UIText.AdapterLinkWait -ForegroundColor DarkGray
+
+    # Test ping: the PingAddress of a favorite that is active on the adapter, otherwise its gateway
+    $Info = (Get-NetworkInterfaceInfo)[$Adapter.Name]
+    $Active = @(Get-ConfigList Favorites | Where-Object { $_.PingAddress -and (Test-ConfigActive $_ $Info) }) | Select-Object -First 1
+    if (Invoke-TestPing $Adapter $Active) {
+        Wait-Enter
+    } else {
+        Start-Sleep -Milliseconds 1500
+    }
 }
 
 # Lets the user choose what to set on an adapter: a favorite (also in a group),
-# manual IP (N) or a history entry (H)
+# manual IP (N) or a history entry (H). D disables the adapter and E restarts it.
+# A disabled adapter can only be enabled (E), a missing one only gives a message
 # Returns an object with Config, Name and OfferSave (history entry that is not yet a favorite),
 # or $null if the user goes back to the start page
 function Select-AdapterConfig {
@@ -1666,6 +1769,20 @@ function Select-AdapterConfig {
     if ($Adapter.Alias -ne $Adapter.Name) { $AdapterText += " ($($Adapter.Name))" }
     $Title = $UIText.ConfigureTitle -f $AdapterText
 
+    $State = Get-AdapterState $Adapter.Name
+    if ($State -eq "Missing") {
+        Write-Notice ("`n" + ($UIText.AdapterNotFound -f $Adapter.Name)) -ForegroundColor Red -SleepTime 2
+        return $null
+    }
+    if ($State -eq "Disabled") {
+        # No IP settings can be made on a disabled adapter: it can only be enabled
+        Write-Title $Title -TitleColor "Cyan" -HighlightAdapter $Adapter.Name
+        Write-Host ("`n" + ($UIText.AdapterIsDisabled -f $Adapter.Alias)) -ForegroundColor Yellow
+        $Choice = Read-UserChoice @() -Title $UIText.ChooseAction -ExtraOptions ([ordered]@{ E = $UIText.EnableAdapterOption }) -QuitText $UIText.Back -NoEmptyText
+        if ($Choice -eq "E") { Invoke-AdapterPower $Adapter "Enable" }
+        return $null
+    }
+
     # The loop makes Q in a group or in the history, and No at an IP conflict, return to the list
     # Current favorite group ("" = top level)
     $CurrentGroup = ""
@@ -1679,16 +1796,18 @@ function Select-AdapterConfig {
         # green = the adapter's current setting, red = the IP address is used by another adapter
         $ChoiceList = @(Get-FavoriteMenuList $Favorites -Group $CurrentGroup -InterfaceInfo $InterfaceInfo -AdapterName $Adapter.Name)
 
-        # N and H are available at the top level, H only when there is history. R (or only Enter) everywhere
-        $ExtraOptions = [ordered]@{}
+        # N and R everywhere (N also in a group, if the address turns out not to be saved there).
+        # H, D and E only at the top level, H only when there is history. Only Enter = N
+        $ExtraOptions = [ordered]@{ N = $UIText.EnterManualIP }
         if (-not $CurrentGroup) {
-            $ExtraOptions["N"] = $UIText.EnterManualIP
             if ($History.Count -gt 0) { $ExtraOptions["H"] = $UIText.ChooseFromHistory -f (Format-Count $History.Count "History") }
+            $ExtraOptions["D"] = $UIText.DisableAdapterOption
+            $ExtraOptions["E"] = $UIText.RestartAdapterOption
         }
         $ExtraOptions["R"] = $UIText.RefreshOption
 
         $ChoiceTitle = if ($CurrentGroup) { $UIText.ChooseFavoriteInGroup -f $CurrentGroup } else { $UIText.ChooseFavorite }
-        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Name", "Type", "Address", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText $UIText.Back -EmptyChoice "R"
+        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Name", "Type", "Address", "Gateway", "DNS") -ShowTitles $true -ColorProperty "RowColor" -ExtraOptions $ExtraOptions -QuitText $UIText.Back -EmptyChoice "N"
 
         if ($Choice -eq "R") {
             # Draw the list again (same group) with the current IP
@@ -1702,17 +1821,23 @@ function Select-AdapterConfig {
             }
             $Selection = [PSCustomObject]@{ Config = $Favorites[$Choice.Index]; Name = $Choice.Name; OfferSave = $false }
         }
+        elseif ($Choice -eq "N") {
+            # Manual input (also from a group): saved in the history once applied. Q at the IP address returns to the start page
+            Write-Host ("`n" + ($UIText.EnterSettingsFor -f $Adapter.Alias)) -ForegroundColor Cyan
+            $Config = Read-StaticConfig
+            if (-not $Config) { return $null }
+            $Selection = [PSCustomObject]@{ Config = $Config; Name = ($UIText.ManualIPName -f $Config.IPAddress); OfferSave = $false }
+        }
         elseif ($CurrentGroup) {
             # Q in a group: back to the top level
             $CurrentGroup = ""
             continue
         }
-        elseif ($Choice -eq "N") {
-            # Manual input: saved in the history once applied. Q at the IP address returns to the start page
-            Write-Host ("`n" + ($UIText.EnterSettingsFor -f $Adapter.Alias)) -ForegroundColor Cyan
-            $Config = Read-StaticConfig
-            if (-not $Config) { return $null }
-            $Selection = [PSCustomObject]@{ Config = $Config; Name = ($UIText.ManualIPName -f $Config.IPAddress); OfferSave = $false }
+        elseif ($Choice -eq "D" -or $Choice -eq "E") {
+            # Disable or restart, then back to the start page
+            $Action = if ($Choice -eq "D") { "Disable" } else { "Restart" }
+            Invoke-AdapterPower $Adapter $Action
+            return $null
         }
         elseif ($Choice -eq "H") {
             Write-Title ($UIText.HistoryTitle -f $Adapter.Alias) -TitleColor "Cyan" -HighlightAdapter $Adapter.Name
@@ -1759,6 +1884,238 @@ function Confirm-NoIPConflict {
 
 # Applies a chosen configuration (from Select-AdapterConfig) to an adapter, saves static IP in the
 # history and shows the result. On error the script waits for Enter, otherwise it pauses briefly
+# Sends one ping. Returns the round-trip time in ms, or $null if there was no reply
+# (.NET Ping works the same in Windows PowerShell 5.1 and PowerShell 7, Test-Connection does not)
+function Send-Ping {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [string]$Address,
+
+        [Parameter(Mandatory=$false)]
+        [int]$TimeoutMs = 1000
+    )
+
+    $Pinger = New-Object System.Net.NetworkInformation.Ping
+    try {
+        $Reply = $Pinger.Send($Address, $TimeoutMs)
+        if ($Reply.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) { return [int]$Reply.RoundtripTime }
+    }
+    catch {
+        # E.g. no network at all: counts as no reply
+    }
+    finally {
+        $Pinger.Dispose()
+    }
+    return $null
+}
+
+# Returns the address to suggest for a test ping, "" if there is none. The first valid IPv4 address of:
+# PingAddress in $Config, the gateway in $Config, the gateway the adapter has right now
+# (DHCP: may be missing if the address has not arrived yet)
+function Get-PingSuggestion {
+    param(
+        [Parameter(Mandatory=$false, Position=0)]
+        [psobject]$Adapter,
+
+        [Parameter(Mandatory=$false, Position=1)]
+        [psobject]$Config
+    )
+
+    $Info = if ($Adapter) { (Get-NetworkInterfaceInfo)[$Adapter.Name] } else { $null }
+    $Candidates = @("$($Config.PingAddress)", "$($Config.Gateway)", "$(if ($Info) { $Info.Gateway })")
+    $Suggested = @($Candidates | ForEach-Object { $_.Trim() } | Where-Object { $_ -and (Test-IPv4Address $_) }) | Select-Object -First 1
+    if ($Suggested) { return $Suggested }
+    return ""
+}
+
+# Pings an address a few times, about once per second, and shows each reply and the result
+function Invoke-Ping {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [string]$Address,
+
+        [Parameter(Mandatory=$false)]
+        [int]$Count = 4
+    )
+
+    Write-Host ("`n" + ($UIText.Pinging -f $Address)) -ForegroundColor Yellow
+    $Replies = 0
+    for ($i = 1; $i -le $Count; $i++) {
+        $Timer = [System.Diagnostics.Stopwatch]::StartNew()
+        $Time = Send-Ping $Address
+        if ($null -ne $Time) {
+            $Replies++
+            Write-Host ($UIText.PingReply -f $Address, $Time)
+        } else {
+            Write-Host $UIText.PingNoReply -ForegroundColor DarkGray
+        }
+        # About one attempt per second, also when the answer comes at once (e.g. while a new static IP is not ready yet)
+        $Wait = 1000 - $Timer.ElapsedMilliseconds
+        if ($i -lt $Count -and $Wait -gt 0) { Start-Sleep -Milliseconds $Wait }
+    }
+
+    if ($Replies -gt 0) {
+        Write-Host ($UIText.PingResultOk -f $Replies, $Count) -ForegroundColor Green
+    } else {
+        Write-Host ($UIText.PingResultFailed -f $Address) -ForegroundColor Red
+    }
+}
+
+# After a change: asks whether to test the new setting with a ping and to which address, then pings it.
+# With a suggested address (see Get-PingSuggestion) the answer defaults to Y, without one to N,
+# and an empty address skips the ping. Returns $true if a ping was sent
+function Invoke-TestPing {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Adapter,
+
+        # The applied configuration ($null after enabling an adapter: then the gateway is suggested)
+        [Parameter(Mandatory=$false, Position=1)]
+        [psobject]$Config,
+
+        [Parameter(Mandatory=$false)]
+        [int]$Count = 4
+    )
+
+    $Suggested = Get-PingSuggestion $Adapter $Config
+    $Default = if ($Suggested) { "Y" } else { "N" }
+    if (-not (Read-YesNo ("`n" + $UIText.TestPingQuestion) -Default $Default)) { return $false }
+    $Address = Read-IPv4Input $UIText.EnterPingAddress -DefaultValue $Suggested -Optional
+    if (-not $Address) { return $false }
+
+    Invoke-Ping $Address -Count $Count
+    return $true
+}
+
+# The address a test ping from an adapter suggests: the PingAddress of a favorite that is active on the adapter,
+# otherwise the adapter's gateway. "" if there is none
+function Get-AdapterPingSuggestion {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [psobject]$Adapter,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [hashtable]$InterfaceInfo,
+
+        [Parameter(Mandatory=$true, Position=2)]
+        [AllowEmptyCollection()]
+        [object[]]$Favorites
+    )
+
+    $Info = $InterfaceInfo[$Adapter.Name]
+    $Active = @($Favorites | Where-Object { $_.PingAddress -and (Test-ConfigActive $_ $Info) }) | Select-Object -First 1
+    return (Get-PingSuggestion $Adapter $Active)
+}
+
+# The favorite list for F in the ping menu: the same list as when changing IP (with groups), plus the address
+# that is pinged. Returns the chosen favorite, or $null if the user goes back
+function Select-PingFavorite {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [AllowEmptyCollection()]
+        [object[]]$Favorites
+    )
+
+    # Current favorite group ("" = top level)
+    $CurrentGroup = ""
+    do {
+        $ScreenTitle = if ($CurrentGroup) { "$($UIText.PingTitle) > $CurrentGroup" } else { $UIText.PingTitle }
+        Write-Title $ScreenTitle -TitleColor "Cyan"
+
+        $ChoiceList = @(Get-FavoriteMenuList $Favorites -Group $CurrentGroup)
+        foreach ($Item in $ChoiceList) {
+            $PingText = ""
+            if ($Item.Source -ne "Group") {
+                $PingText = Get-PingSuggestion $null $Favorites[$Item.Index]
+                if (-not $PingText) { $PingText = "-" }
+            }
+            $Item | Add-Member -NotePropertyName Ping -NotePropertyValue $PingText
+        }
+
+        $ChoiceTitle = if ($CurrentGroup) { $UIText.ChooseFavoriteInGroup -f $CurrentGroup } else { $UIText.ChooseFavorite }
+        $Choice = Read-UserChoice $ChoiceList -Title $ChoiceTitle -DisplayProperties @("Name", "Type", "Address", "Gateway", "Ping") -ShowTitles $true -QuitText $UIText.Back
+
+        if ($Choice -isnot [string]) {
+            if ($Choice.Source -eq "Group") {
+                # A group was chosen: show its favorites
+                $CurrentGroup = $Choice.Group
+                continue
+            }
+            return $Favorites[$Choice.Index]
+        }
+        if ($CurrentGroup) {
+            # Q in a group: back to the top level
+            $CurrentGroup = ""
+            continue
+        }
+        # Q: back to the ping menu
+        return $null
+    } while ($true)
+}
+
+# P on the start page: test ping without changing anything. The menu is shown again after each ping, Q goes back.
+# Number: an adapter, pings its suggested address (see Get-AdapterPingSuggestion)
+# N: an address of your choice. F: a favorite (its PingAddress, otherwise its gateway)
+# If there is nothing to ping, the address is asked for
+function Start-PingTest {
+    do {
+        Write-Title $UIText.PingTitle -TitleColor "Cyan"
+
+        $InterfaceInfo = Get-NetworkInterfaceInfo
+        $Favorites = @(Get-ConfigList Favorites)
+        $Adapters = @(Get-ConfigList Adapters | Where-Object { $InterfaceInfo.ContainsKey($_.Name) })
+        $AdapterList = @(foreach ($Adapter in $Adapters) {
+            $Suggested = Get-AdapterPingSuggestion $Adapter $InterfaceInfo $Favorites
+            [PSCustomObject]@{
+                Alias = $Adapter.Alias
+                Ping = if ($Suggested) { $Suggested } else { "-" }
+                Address = $Suggested
+            }
+        })
+
+        $ExtraOptions = [ordered]@{ N = $UIText.PingManualOption }
+        if ($Favorites.Count -gt 0) { $ExtraOptions["F"] = $UIText.PingFavoriteOption }
+        # Only Enter: N (enter an address)
+        $Choice = Read-UserChoice $AdapterList -Title $UIText.ChoosePingAdapter -DisplayProperties @("Alias", "Ping") -ShowTitles $true -ExtraOptions $ExtraOptions -QuitText $UIText.Back -EmptyChoice "N"
+
+        $Address = ""
+        if ($Choice -isnot [string]) {
+            $Address = $Choice.Address
+        }
+        elseif ($Choice -eq "F") {
+            $Favorite = Select-PingFavorite $Favorites
+            # Q: back to the ping menu
+            if (-not $Favorite) { continue }
+
+            # A screen of its own with the favorite's settings, so it is clear what the address should look like
+            # (e.g. the first part of the IP address). Enter pings the suggested address
+            Write-Title "$($UIText.PingTitle) > $($Favorite.Name)" -TitleColor "Cyan"
+            if ($Favorite.Type -eq "Static") {
+                $GatewayText = if ($Favorite.Gateway) { $Favorite.Gateway } else { "-" }
+                $DNSText = if ($Favorite.DNSServer) { $Favorite.DNSServer } else { "-" }
+                Write-Host ($UIText.EntrySummary -f $Favorite.IPAddress, $Favorite.SubnetMask, $GatewayText, $DNSText) -ForegroundColor Cyan
+            } else {
+                Write-Host $UIText.TypeOptionDhcp -ForegroundColor Cyan
+            }
+            $Address = Read-IPv4Input ("`n" + $UIText.EnterPingAddress) -DefaultValue (Get-PingSuggestion $null $Favorite) -Optional -AllowCancel
+            if (-not $Address) { continue }
+        }
+        elseif ($Choice -eq "Q") {
+            return
+        }
+
+        # N, or nothing to ping: ask for the address (Q or an empty address goes back to the ping menu)
+        if (-not $Address) {
+            $Address = Read-IPv4Input ("`n" + $UIText.EnterPingAddress) -Optional -AllowCancel
+            if (-not $Address) { continue }
+        }
+
+        # After the ping: back to the start page
+        Invoke-Ping $Address
+        Wait-Enter
+        return
+    } while ($true)
+}
 function Invoke-AdapterConfig {
     param(
         [Parameter(Mandatory=$true, Position=0)]
@@ -1819,6 +2176,12 @@ function Invoke-AdapterConfig {
         Write-Host $UIText.DhcpWait -ForegroundColor DarkGray
     }
 
+    # Offer a test ping of the new setting
+    $Pinged = $false
+    if (-not $Failed) {
+        $Pinged = Invoke-TestPing $Adapter $Config
+    }
+
     # Offer to save an IP from the history as a favorite so it is kept permanently
     # (a manually entered IP ends up in the history and can be saved from there later)
     if (-not $Failed -and $Selection.OfferSave) {
@@ -1827,14 +2190,30 @@ function Invoke-AdapterConfig {
         }
     }
 
-    # On error the script waits for Enter so the error can be read. Otherwise a short pause before the start page
-    # is shown (where the adapter's new IP is visible under the current IP)
+    # On error the script waits for Enter so the error can be read, and after a ping so the result can be read.
+    # Otherwise a short pause before the start page is shown (where the adapter's new IP is visible under the current IP)
     if ($Failed) {
+        Wait-Enter
+    } elseif ($Pinged) {
+        Write-Host "`n$ResultText" -ForegroundColor Green
         Wait-Enter
     } else {
         Write-Notice "`n$ResultText" -ForegroundColor Green -SleepTime 2
     }
 }
+# Runs netsh.exe and throws its output as the error if it fails (the output is in the Windows language)
+function Invoke-Netsh {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [string[]]$Arguments
+    )
+
+    $Output = & netsh.exe @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw ("netsh: " + (($Output | Out-String).Trim()))
+    }
+}
+
 # Removes IPv4 addresses and the default gateway from an adapter
 function Clear-IPv4Config {
     param(
@@ -1882,23 +2261,36 @@ function Set-StaticIP {
         throw ($UIText.InvalidSubnetMask -f $SubnetMask)
     }
 
-    # DHCP must be disabled before a static address can be set
-    Set-NetIPInterface -InterfaceAlias $AdapterName -AddressFamily IPv4 -Dhcp Disabled -ErrorAction Stop
+    $IPInterface = Get-NetIPInterface -InterfaceAlias $AdapterName -AddressFamily IPv4 -ErrorAction Stop
 
-    # Remove any existing IP addresses and gateway
-    Clear-IPv4Config -AdapterName $AdapterName
-
-    # Add the new static IP address (and gateway if one is given)
-    $IPParams = @{
-        InterfaceAlias = $AdapterName
-        IPAddress = $IPAddress
-        PrefixLength = $PrefixLength
-        AddressFamily = "IPv4"
-        ErrorAction = "Stop"
+    if ("$($IPInterface.ConnectionState)" -eq "Disconnected") {
+        # An unplugged adapter: Set-NetIPInterface does not turn off DHCP in the saved setting (PersistentStore), so
+        # New-NetIPAddress fails with "Inconsistent parameters PolicyStore PersistentStore and Dhcp Enabled".
+        # netsh saves DHCP off, the address and the gateway in one step, also when the adapter is unplugged
+        Clear-IPv4Config -AdapterName $AdapterName
+        $GatewayArgument = if ($Gateway) { "gateway=$Gateway" } else { "gateway=none" }
+        # The interface index avoids quoting problems with spaces in the adapter name
+        Invoke-Netsh @("interface", "ipv4", "set", "address", "name=$($IPInterface.InterfaceIndex)", "source=static", "address=$IPAddress", "mask=$SubnetMask", $GatewayArgument)
     }
-    if ($Gateway) { $IPParams["DefaultGateway"] = $Gateway }
+    else {
+        # DHCP must be disabled before a static address can be set
+        Set-NetIPInterface -InterfaceAlias $AdapterName -AddressFamily IPv4 -Dhcp Disabled -ErrorAction Stop
 
-    New-NetIPAddress @IPParams | Out-Null
+        # Remove any existing IP addresses and gateway
+        Clear-IPv4Config -AdapterName $AdapterName
+
+        # Add the new static IP address (and gateway if one is given)
+        $IPParams = @{
+            InterfaceAlias = $AdapterName
+            IPAddress = $IPAddress
+            PrefixLength = $PrefixLength
+            AddressFamily = "IPv4"
+            ErrorAction = "Stop"
+        }
+        if ($Gateway) { $IPParams["DefaultGateway"] = $Gateway }
+
+        New-NetIPAddress @IPParams | Out-Null
+    }
     Write-Host ($UIText.SetIP -f "$IPAddress/$PrefixLength") -ForegroundColor Green
     if ($Gateway) {
         Write-Host ($UIText.SetGateway -f $Gateway) -ForegroundColor Green
@@ -1928,9 +2320,15 @@ function Set-DHCP {
 
     $IPInterface = Get-NetIPInterface -InterfaceAlias $AdapterName -AddressFamily IPv4 -ErrorAction Stop
 
+    if ("$($IPInterface.ConnectionState)" -eq "Disconnected") {
+        # An unplugged adapter: Set-NetIPInterface does not change the saved setting (see Set-StaticIP), netsh does.
+        # There is no address from a DHCP server to keep, so the static settings are always cleared
+        Clear-IPv4Config -AdapterName $AdapterName
+        Invoke-Netsh @("interface", "ipv4", "set", "address", "name=$($IPInterface.InterfaceIndex)", "source=dhcp")
+    }
     # A static address and gateway remain unless removed, but if the adapter already
     # uses DHCP nothing should be cleared (that would remove the address it received)
-    if ($IPInterface.Dhcp -ne "Enabled") {
+    elseif ($IPInterface.Dhcp -ne "Enabled") {
         Clear-IPv4Config -AdapterName $AdapterName
         Set-NetIPInterface -InterfaceAlias $AdapterName -AddressFamily IPv4 -Dhcp Enabled -ErrorAction Stop
     }
@@ -1941,7 +2339,7 @@ function Set-DHCP {
     Write-Host ($UIText.DhcpSet -f $AdapterName) -ForegroundColor Green
 }
 
-# Main loop: the start page with the adapter list. Choose adapter -> choose configuration, M -> manage menu,
+# Main loop: the start page with the adapter list. Choose adapter -> choose configuration, M -> manage menu, P -> test ping,
 # R or only Enter -> the page is drawn again with the current IP, Q -> quit
 function Start-MainMenu {
     do {
@@ -1950,6 +2348,7 @@ function Start-MainMenu {
         if ($Choice -is [string]) {
             if ($Choice -eq "Q") { return }
             if ($Choice -eq "M") { Show-ManageMenu }
+            if ($Choice -eq "P") { Start-PingTest }
         }
         else {
             $Selection = Select-AdapterConfig $Choice
