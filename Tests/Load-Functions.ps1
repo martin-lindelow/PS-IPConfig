@@ -99,6 +99,23 @@ function Global:Set-DnsClientServerAddress { [CmdletBinding()] param($InterfaceA
     if ($ResetServerAddresses) { $Global:Net[$InterfaceAlias].Dns = @(); [void]$Global:Calls.Add("DNS $InterfaceAlias reset") }
     else { $Global:Net[$InterfaceAlias].Dns = $ServerAddresses; [void]$Global:Calls.Add("DNS $InterfaceAlias $($ServerAddresses -join '|')") }
 }
+# Network tools: no real DNS cache or lookups. Resolve-DnsName answers from $Global:DnsRecords (name -> records),
+# other names give an error like Windows. Get-CimInstance/Invoke-CimMethod are only used by Invoke-RealDhcpLease
+$Global:DnsRecords = @{}
+function Global:Clear-DnsClientCache { [CmdletBinding()] param() [void]$Global:Calls.Add("Clear-DnsClientCache") }
+function Global:Resolve-DnsName { [CmdletBinding()] param($Name)
+    [void]$Global:Calls.Add("Resolve-DnsName $Name")
+    if (-not $Global:DnsRecords.ContainsKey($Name)) { throw "$Name : DNS name does not exist" }
+    $Global:DnsRecords[$Name]
+}
+function Global:Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter)
+    [void]$Global:Calls.Add("Get-CimInstance $ClassName $Filter")
+    if ($Filter -match '= 99$') { return $null }
+    [PSCustomObject]@{ ClassName = $ClassName }
+}
+function Global:Invoke-CimMethod { [CmdletBinding()] param($InputObject, $MethodName)
+    [void]$Global:Calls.Add("Invoke-CimMethod $MethodName"); [PSCustomObject]@{ ReturnValue = [uint32]82 }
+}
 
 # --- Load the script's functions -----------------------------------------
 $Tokens = $null; $Errors = $null
@@ -153,6 +170,22 @@ function Send-Ping { param([Parameter(Position=0)][string]$Address, [int]$Timeou
     $Time = $List[0]
     if ($List.Count -gt 1) { $Global:PingReplies[$Address] = $List[1..($List.Count - 1)] }
     return $Time
+}
+# DHCP release/renew (replaces the real one, which uses CIM): logged in Calls and applied to the mock state.
+# Release removes the address and gateway. Renew returns $Global:DhcpRenewCode and on success (0) gives the
+# adapter $Global:DhcpNewIP and $Global:DhcpNewGateway
+$Global:DhcpRenewCode = 0; $Global:DhcpNewIP = "192.168.48.99"; $Global:DhcpNewGateway = "192.168.48.1"
+${function:Invoke-RealDhcpLease} = ${function:Invoke-DhcpLease}
+function Invoke-DhcpLease { param([Parameter(Position=0)][int]$InterfaceIndex, [Parameter(Position=1)][string]$Action)
+    [void]$Global:Calls.Add("DHCP $Action $InterfaceIndex")
+    $Alias = @($Global:Net.Keys | Where-Object { $Global:Net[$_].Index -eq $InterfaceIndex })[0]
+    $n = $Global:Net[$Alias]
+    if ($Action -eq "Release") { $n.Addresses.Clear(); $n.Routes.Clear(); return 0 }
+    if ($Global:DhcpRenewCode -eq 0) {
+        [void]$n.Addresses.Add(@{ IP = $Global:DhcpNewIP; Store = "ActiveStore"; Prefix = 24 })
+        [void]$n.Routes.Add(@{ NextHop = $Global:DhcpNewGateway; Store = "ActiveStore" })
+    }
+    return $Global:DhcpRenewCode
 }
 
 # The tests check the English texts (the default language)

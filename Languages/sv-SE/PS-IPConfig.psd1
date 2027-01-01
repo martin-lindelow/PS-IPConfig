@@ -44,6 +44,7 @@
     ChooseAdapter           = 'Välj nätverkskort att konfigurera'
     ManageOption            = 'Hantera nätverkskort, favoriter och IP-historik'
     PingOption              = 'Test-ping (ändrar ingenting)'
+    ToolsOption             = 'Nätverksverktyg (DNS-cache, DHCP, DNS-uppslag)'
     NoAdaptersAdded         = 'Inga nätverkskort är tillagda. Välj M för att lägga till.'
     RefreshOption           = 'Uppdatera aktuell IP'
 
@@ -109,6 +110,25 @@
     PingNoReply             = 'Inget svar'
     PingResultOk            = 'Ping OK: {0} av {1} svar.'
     PingResultFailed        = 'Inget svar från {0}.'
+
+    # Network tools (T on the start page)
+    ToolsTitle              = 'Nätverksverktyg'
+    ChooseTool              = 'Välj verktyg'
+    ToolClearDns            = 'Töm DNS-cachen'
+    ToolRenewDhcp           = 'Förnya DHCP-adressen'
+    ToolDnsLookup           = 'DNS-uppslag'
+    ToolError               = 'Ett fel inträffade:'
+    DnsCacheCleared         = 'DNS-cachen har tömts.'
+    ChooseDhcpAdapter       = 'Välj nätverkskort att förnya'
+    NoDhcpAdapters          = 'Inget aktiverat nätverkskort använder DHCP.'
+    ReleasingDhcp           = 'Släpper DHCP-adressen på {0}...'
+    RenewingDhcp            = 'Begär en ny DHCP-adress på {0} (det kan ta en stund)...'
+    DhcpRenewed             = "Ny adress på '{0}': {1}"
+    DhcpRenewFailed         = "Ingen DHCP-adress kunde hämtas på '{0}' (felkod {1})."
+    EnterLookupName         = 'Ange ett namn eller en IP-adress att slå upp'
+    LookingUp               = 'Slår upp {0}...'
+    LookupFailed            = 'Uppslaget misslyckades: {0}'
+    LookupNoRecords         = 'Inga adresser hittades för {0}.'
 
     # Static IP input
     EnterIPAddress          = 'Ange IP-adress'

@@ -20,6 +20,7 @@ The script is made for anyone who changes networks often, for example when conne
 - **Current IP always visible**: at the top of every screen. The active configuration is highlighted in green, and addresses already used by another adapter in red.
 - **Wizard**: if the configuration file is missing, a wizard guides you through creating it on first start.
 - **Test ping**: after a change, or at any time with **P**, test the connection with a ping to the gateway or an address of your choice.
+- **Network tools**: clear the DNS cache, renew an adapter's DHCP address and look up names with **T**.
 - **Validation**: IP addresses, subnet masks and gateway (must be in the same subnet as the IP address) are checked before anything is saved.
 - **Restarts as administrator**: when started without admin rights, the script restarts itself through UAC.
 - **Languages**: English and Swedish, more can be added. The language follows Windows by default and can be chosen in the installer, with `-Language` or in `Config.json`.
@@ -144,6 +145,7 @@ Choose network adapter to configure
 2 Wi-Fi
 M. Manage network adapters, favorites and IP history
 P. Test ping (changes nothing)
+T. Network tools (DNS cache, DHCP, DNS lookup)
 R. Refresh the current IP
 Q. Quit
 ------------------------------------
@@ -152,6 +154,7 @@ Q. Quit
 - **Number**: choose an adapter (see the next section). Disabled adapters can also be chosen, to enable them (see *Disable, enable and restart an adapter*).
 - **M**: opens the manage menu.
 - **P**: a ping menu that tests the connection without changing anything (see *Ping without changing anything* below).
+- **T**: network tools: clear the DNS cache, renew the DHCP address and DNS lookup (see *Network tools* below).
 - **R** or only Enter: shows the page again with the current IP.
 - **Q**: quits the script.
 
@@ -373,6 +376,33 @@ Q. Back
 
 The result is the same as above. After Enter you are back on the start page. If there is nothing to ping (*Ping address* is `-`), the address is asked for; `Q` or an empty address goes back to the ping menu.
 
+### Network tools (T)
+
+**T** on the start page opens the network tools:
+
+```
+Choose tool
+------------------------------------
+1 Clear the DNS cache
+2 Renew the DHCP address
+3 DNS lookup
+Q. Back
+------------------------------------
+```
+
+- **1 Clear the DNS cache**: the same as `ipconfig /flushdns`. Useful when a name still points to an old address.
+- **2 Renew the DHCP address**: the same as `ipconfig /release` and `ipconfig /renew`, for one adapter. Only enabled adapters that use DHCP are listed. The address is released and a new one is requested, which can take a while if no DHCP server answers. The new address is shown and you are asked about a test ping to the gateway (see *Test ping* above).
+- **3 DNS lookup**: enter a name (e.g. `plc01.example.local`) to see its IPv4 and IPv6 addresses, or an IP address to see its name. `Q` or only Enter goes back.
+
+  ```
+  Looking up www.example.com...
+  CNAME  www.example.com -> edge.example.net
+  A      edge.example.net -> 93.184.216.34
+  ```
+- **Q**: back to the start page.
+
+After a tool has done something, you are back on the start page with the current IP. If something goes wrong, the error is shown and the script waits for Enter.
+
 The settings are stored in `Config.json` in the same folder as the script (UTF-8). The file can be edited by hand, but the easiest way is to use the manage menu (`M`).
 
 `Config.json` is personal and ignored by git (see `.gitignore`). To skip the wizard, copy [Config.example.json](Config.example.json) to `Config.json` and adjust it. Make sure the adapters' `Name` matches `Get-NetAdapter`. Example:
@@ -432,6 +462,7 @@ To start over, delete `Config.json` and the wizard starts on the next run.
 | *"The language files are missing"* | The `Languages` folder is missing next to the script. Run the installer again. |
 | An adapter is shown as *(missing or disabled)* | The adapter is disabled, renamed or removed (e.g. an unplugged USB adapter). Choose it on the start page and **E** to enable it. If it is not found on the computer, remove it and add it again with `M`. |
 | *"Inconsistent parameters PolicyStore PersistentStore and Dhcp Enabled"* | Happened in version 1.2.0 and earlier when a static IP was set on an unplugged adapter. Fixed: unplugged adapters are now set with `netsh`. Choose the setting again; the leftover address from the failed attempt is removed. |
+| Renewing the DHCP address gives *error code 82* | No DHCP server answered. Check the cable and that the network has a DHCP server. The adapter may have a 169.254.x.x address until it gets one. |
 | *"Error loading the configuration"* | `Config.json` contains invalid JSON. Fix the file or delete it to run the wizard again. |
 | Non-ASCII characters (e.g. å, ä, ö) are shown incorrectly | Save the script and `Config.json` as UTF-8 with BOM if you edit them in another editor. |
 

@@ -29,7 +29,7 @@
     Starts the menu in Swedish.
 
 .NOTES
-    Requires Windows PowerShell 5.1 or PowerShell 7+ on Windows (modules NetAdapter, NetTCPIP and DnsClient).
+    Requires Windows PowerShell 5.1 or PowerShell 7+ on Windows (modules NetAdapter, NetTCPIP, DnsClient and CimCmdlets).
     License: GNU GPL v3, see LICENSE.
 .LINK
     https://github.com/martin-lindelow/PS-IPConfig
@@ -1642,8 +1642,8 @@ function Show-ManageMenu {
 
 ## IP configuration
 
-# Start page: lists the configured adapters with current IP. M opens the manage menu, P a test ping, Q quits
-# Returns the chosen adapter (object with Name and Alias), "M", "P", "R" or "Q"
+# Start page: lists the configured adapters with current IP. M opens the manage menu, P a test ping, T the network tools, Q quits
+# Returns the chosen adapter (object with Name and Alias), "M", "P", "T", "R" or "Q"
 function Select-ConfiguredAdapter {
     param(
         [Parameter(Mandatory=$false)]
@@ -1670,11 +1670,11 @@ function Select-ConfiguredAdapter {
         Write-Host $UIText.NoAdaptersAdded -ForegroundColor Yellow
     }
 
-    # P tests with a ping, R (or only Enter) draws the page again with the current IP
-    $ExtraOptions = [ordered]@{ M = $UIText.ManageOption; P = $UIText.PingOption; R = $UIText.RefreshOption }
+    # P tests with a ping, T opens the network tools, R (or only Enter) draws the page again with the current IP
+    $ExtraOptions = [ordered]@{ M = $UIText.ManageOption; P = $UIText.PingOption; T = $UIText.ToolsOption; R = $UIText.RefreshOption }
     $AdapterChoice = Read-UserChoice @($AdapterList) -Title $UIText.ChooseAdapter -DisplayProperties @("Alias") -ShowTitles $true -ExtraOptions $ExtraOptions -QuitText $UIText.Quit -EmptyChoice "R"
 
-    # "M", "P", "R" or "Q" is returned as text
+    # "M", "P", "T", "R" or "Q" is returned as text
     if ($AdapterChoice -is [string]) { return $AdapterChoice }
 
     return $ConfiguredAdapters[$AdapterChoice.Index]
@@ -1882,8 +1882,6 @@ function Confirm-NoIPConflict {
     return (Read-YesNo ($UIText.UseAnyway -f $Adapter.Alias))
 }
 
-# Applies a chosen configuration (from Select-AdapterConfig) to an adapter, saves static IP in the
-# history and shows the result. On error the script waits for Enter, otherwise it pauses briefly
 # Sends one ping. Returns the round-trip time in ms, or $null if there was no reply
 # (.NET Ping works the same in Windows PowerShell 5.1 and PowerShell 7, Test-Connection does not)
 function Send-Ping {
@@ -2116,6 +2114,158 @@ function Start-PingTest {
         return
     } while ($true)
 }
+
+## Network tools
+
+# Releases or renews the DHCP lease of an adapter, the same as ipconfig /release and /renew. Win32_NetworkAdapterConfiguration
+# is used because it returns a result code (ipconfig always exits with 0, also when it fails).
+# Returns the code: 0 = OK, 1 = OK but a restart is needed, other = error (e.g. 82 = the lease could not be renewed)
+function Invoke-DhcpLease {
+    param(
+        [Parameter(Mandatory=$true, Position=0)]
+        [int]$InterfaceIndex,
+
+        [Parameter(Mandatory=$true, Position=1)]
+        [ValidateSet("Release", "Renew")]
+        [string]$Action
+    )
+
+    $AdapterConfig = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter "InterfaceIndex = $InterfaceIndex" -ErrorAction Stop
+    if (-not $AdapterConfig) { throw "Win32_NetworkAdapterConfiguration: InterfaceIndex $InterfaceIndex" }
+    $Result = Invoke-CimMethod -InputObject $AdapterConfig -MethodName "$($Action)DHCPLease" -ErrorAction Stop
+    return [int]$Result.ReturnValue
+}
+
+# 1 in the network tools: clears the DNS client cache (like ipconfig /flushdns)
+function Clear-DnsCache {
+    try {
+        Clear-DnsClientCache -ErrorAction Stop
+    }
+    catch {
+        Write-Host $UIText.ToolError -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        Wait-Enter
+        return
+    }
+    Write-Notice ("`n" + $UIText.DnsCacheCleared) -ForegroundColor Green -SleepTime 2
+}
+
+# 2 in the network tools: releases and renews the DHCP address of an adapter (like ipconfig /release and /renew),
+# then offers a test ping. Only enabled adapters that use DHCP can be chosen.
+# Returns $true when something was done, $false if the user goes back
+function Start-DhcpRenew {
+    Write-Title "$($UIText.ToolsTitle) > $($UIText.ToolRenewDhcp)" -TitleColor "Cyan"
+
+    $InterfaceInfo = Get-NetworkInterfaceInfo
+    $Adapters = @(Get-ConfigList Adapters | Where-Object { $InterfaceInfo.ContainsKey($_.Name) -and $InterfaceInfo[$_.Name].DHCP })
+    if ($Adapters.Count -eq 0) {
+        Write-Notice ("`n" + $UIText.NoDhcpAdapters) -ForegroundColor Yellow -SleepTime 2
+        return $false
+    }
+
+    $AdapterList = @(for ($i = 0; $i -lt $Adapters.Count; $i++) {
+        [PSCustomObject]@{
+            Alias = $Adapters[$i].Alias
+            CurrentIP = $InterfaceInfo[$Adapters[$i].Name].IPAddress
+            Index = $i
+        }
+    })
+    $Choice = Read-UserChoice $AdapterList -Title $UIText.ChooseDhcpAdapter -DisplayProperties @("Alias", "CurrentIP") -ShowTitles $true -QuitText $UIText.Back
+    if ($Choice -is [string]) { return $false }
+    $Adapter = $Adapters[$Choice.Index]
+    $AliasText = Get-AdapterDisplayName $Adapter.Name
+
+    try {
+        $IPInterface = Get-NetIPInterface -InterfaceAlias $Adapter.Name -AddressFamily IPv4 -ErrorAction Stop
+        Write-Host ("`n" + ($UIText.ReleasingDhcp -f $AliasText)) -ForegroundColor Yellow
+        # A failed release (e.g. no lease yet, only a 169.254 address) does not matter: the renew decides
+        [void](Invoke-DhcpLease $IPInterface.InterfaceIndex Release)
+        Write-Host ($UIText.RenewingDhcp -f $AliasText) -ForegroundColor Yellow
+        $Code = Invoke-DhcpLease $IPInterface.InterfaceIndex Renew
+    }
+    catch {
+        Write-Host $UIText.ToolError -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Red
+        Wait-Enter
+        return $true
+    }
+
+    if ($Code -gt 1) {
+        Write-Host ($UIText.DhcpRenewFailed -f $AliasText, $Code) -ForegroundColor Red
+        Wait-Enter
+        return $true
+    }
+
+    $Info = (Get-NetworkInterfaceInfo)[$Adapter.Name]
+    $IPText = if ($Info) { $Info.IPAddress } else { "-" }
+    Write-Host ($UIText.DhcpRenewed -f $AliasText, $IPText) -ForegroundColor Green
+    # The gateway from the DHCP server is suggested
+    [void](Invoke-TestPing $Adapter)
+    Wait-Enter
+    return $true
+}
+
+# 3 in the network tools: looks up a name (or the name of an IP address) with Resolve-DnsName and shows the answer.
+# Returns $true when a lookup was made, $false if the user goes back (Q or only Enter)
+function Start-DnsLookup {
+    Write-Title "$($UIText.ToolsTitle) > $($UIText.ToolDnsLookup)" -TitleColor "Cyan"
+
+    $Name = (Read-Host ("`n" + $UIText.EnterLookupName + " " + $UIText.CancelHint)).Trim()
+    if (-not $Name -or $Name -eq "Q") { return $false }
+
+    Write-Host ("`n" + ($UIText.LookingUp -f $Name)) -ForegroundColor Yellow
+    try {
+        # Without -Type both A and AAAA are asked for; an IP address gives its name (PTR)
+        $Records = @(Resolve-DnsName -Name $Name -ErrorAction Stop | Where-Object { $_.Section -notin @("Authority", "Additional") })
+    }
+    catch {
+        Write-Host ($UIText.LookupFailed -f $_.Exception.Message) -ForegroundColor Red
+        Wait-Enter
+        return $true
+    }
+
+    # One line per record, e.g. "A      github.com -> 140.82.121.3" (CNAME and PTR show the name they point to)
+    $Lines = @(foreach ($Record in $Records) {
+        $Value = if ($Record.IPAddress) { $Record.IPAddress } elseif ($Record.NameHost) { $Record.NameHost } else { $null }
+        if ($Value) { "{0,-6} {1} -> {2}" -f $Record.Type, $Record.Name, $Value }
+    })
+    if ($Lines.Count -eq 0) {
+        Write-Host ($UIText.LookupNoRecords -f $Name) -ForegroundColor Red
+    } else {
+        foreach ($Line in $Lines) { Write-Host $Line -ForegroundColor Green }
+    }
+    Wait-Enter
+    return $true
+}
+
+# T on the start page: network tools. After a tool has done something the start page is shown again
+# (with the current IP), Q in a tool goes back to this menu
+function Start-NetworkTools {
+    $ToolOptions = @(
+        [PSCustomObject]@{ Option = $UIText.ToolClearDns; Action = "ClearDns" }
+        [PSCustomObject]@{ Option = $UIText.ToolRenewDhcp; Action = "RenewDhcp" }
+        [PSCustomObject]@{ Option = $UIText.ToolDnsLookup; Action = "DnsLookup" }
+    )
+
+    do {
+        Write-Title $UIText.ToolsTitle -TitleColor "Cyan"
+        $ToolChoice = Read-UserChoice $ToolOptions -Title $UIText.ChooseTool -DisplayProperties @("Option") -QuitText $UIText.Back
+
+        # "Q" is returned as text
+        if ($ToolChoice -is [string]) { return }
+
+        switch ($ToolChoice.Action) {
+            "ClearDns" { Clear-DnsCache; return }
+            "RenewDhcp" { if (Start-DhcpRenew) { return } }
+            "DnsLookup" { if (Start-DnsLookup) { return } }
+        }
+    } while ($true)
+}
+
+## Apply a configuration
+
+# Applies a chosen configuration (from Select-AdapterConfig) to an adapter, saves static IP in the
+# history and shows the result. On error the script waits for Enter, otherwise it pauses briefly
 function Invoke-AdapterConfig {
     param(
         [Parameter(Mandatory=$true, Position=0)]
@@ -2339,7 +2489,7 @@ function Set-DHCP {
     Write-Host ($UIText.DhcpSet -f $AdapterName) -ForegroundColor Green
 }
 
-# Main loop: the start page with the adapter list. Choose adapter -> choose configuration, M -> manage menu, P -> test ping,
+# Main loop: the start page with the adapter list. Choose adapter -> choose configuration, M -> manage menu, P -> test ping, T -> network tools,
 # R or only Enter -> the page is drawn again with the current IP, Q -> quit
 function Start-MainMenu {
     do {
@@ -2349,6 +2499,7 @@ function Start-MainMenu {
             if ($Choice -eq "Q") { return }
             if ($Choice -eq "M") { Show-ManageMenu }
             if ($Choice -eq "P") { Start-PingTest }
+            if ($Choice -eq "T") { Start-NetworkTools }
         }
         else {
             $Selection = Select-AdapterConfig $Choice

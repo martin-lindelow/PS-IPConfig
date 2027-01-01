@@ -44,6 +44,7 @@
     ChooseAdapter           = 'Choose network adapter to configure'
     ManageOption            = 'Manage network adapters, favorites and IP history'
     PingOption              = 'Test ping (changes nothing)'
+    ToolsOption             = 'Network tools (DNS cache, DHCP, DNS lookup)'
     NoAdaptersAdded         = 'No network adapters added. Choose M to add one.'
     RefreshOption           = 'Refresh the current IP'
 
@@ -109,6 +110,25 @@
     PingNoReply             = 'No reply'
     PingResultOk            = 'Ping OK: {0} of {1} replies.'
     PingResultFailed        = 'No reply from {0}.'
+
+    # Network tools (T on the start page)
+    ToolsTitle              = 'Network tools'
+    ChooseTool              = 'Choose tool'
+    ToolClearDns            = 'Clear the DNS cache'
+    ToolRenewDhcp           = 'Renew the DHCP address'
+    ToolDnsLookup           = 'DNS lookup'
+    ToolError               = 'An error occurred:'
+    DnsCacheCleared         = 'The DNS cache was cleared.'
+    ChooseDhcpAdapter       = 'Choose network adapter to renew'
+    NoDhcpAdapters          = 'No enabled network adapter uses DHCP.'
+    ReleasingDhcp           = 'Releasing the DHCP address on {0}...'
+    RenewingDhcp            = 'Requesting a new DHCP address on {0} (this may take a while)...'
+    DhcpRenewed             = "New address on '{0}': {1}"
+    DhcpRenewFailed         = "No DHCP address could be obtained on '{0}' (error code {1})."
+    EnterLookupName         = 'Enter a name or IP address to look up'
+    LookingUp               = 'Looking up {0}...'
+    LookupFailed            = 'The lookup failed: {0}'
+    LookupNoRecords         = 'No addresses found for {0}.'
 
     # Static IP input
     EnterIPAddress          = 'Enter IP address'

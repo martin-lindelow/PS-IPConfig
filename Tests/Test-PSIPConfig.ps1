@@ -507,8 +507,8 @@ $Global:Calls.Clear(); $Global:Prompts.Clear()
 Run @("p", "1", "", "q") { Start-MainMenu }
 Assert "P: an adapter row pings directly, nothing is changed" { @($Global:Calls | Where-Object { $_ -eq "Ping 10.7.0.50" }).Count -eq 4 -and -not ($Global:Calls | Where-Object { $_ -like "New-*" -or $_ -like "Set-*" -or $_ -like "Remove-*" }) }
 Assert "P: no questions before the ping, Enter after the result" { -not ($Global:Prompts | Where-Object { $_ -like "*(Y/N)*" -or $_ -like "*address to ping*" }) -and @($Global:Prompts | Where-Object { $_.Contains($UIText.PressEnter) }).Count -eq 1 }
-Assert "P is shown on the start page, N and F in the ping menu" { $Global:Prompts[0] -like "*M, P, R or Q*" -and $Global:Prompts[1] -like "*1-1, N, F or Q*" }
-Assert "After the ping the start page is shown again" { $Global:Prompts.Count -eq 4 -and $Global:Prompts[3] -like "*M, P, R or Q*" }
+Assert "P is shown on the start page, N and F in the ping menu" { $Global:Prompts[0] -like "*M, P, T, R or Q*" -and $Global:Prompts[1] -like "*1-1, N, F or Q*" }
+Assert "After the ping the start page is shown again" { $Global:Prompts.Count -eq 4 -and $Global:Prompts[3] -like "*M, P, T, R or Q*" }
 # Two adapters: Trådlöst (DHCP) pings its current gateway
 $Global:ConfigData.NetworkAdapters = @($Kabel, $WiFi)
 $Global:Calls.Clear()
@@ -610,6 +610,73 @@ $Global:Calls.Clear()
 Set-StaticIP -AdapterName "Ethernet" -IPAddress "10.7.0.13" -SubnetMask "255.255.255.0" -Gateway "" -DNSServer "" 6>$null
 Assert "Connected: the cmdlets are used as before" { $Global:Calls -contains "New-NetIPAddress Ethernet 10.7.0.13/24 GW=" -and -not ($Global:Calls | Where-Object { $_ -like "netsh*" }) }
 
+Write-Output "`n[Network tools]"
+$Global:Net = @{}
+New-NetMock "Ethernet" -Dhcp "Disabled" -IP "10.7.0.10" -Prefix 24 -Gateway "10.7.0.1"
+New-NetMock "Wi-Fi" -Dhcp "Enabled" -IP "192.168.48.20" -Prefix 24 -Gateway "192.168.48.1"
+$Global:ConfigData.NetworkAdapters = @($Kabel, $WiFi)
+$Global:ConfigData.FavoriteConfigurations = $Favs
+# T, 1 = clear the DNS cache, then the start page again
+$Global:Calls.Clear(); $Global:Prompts.Clear()
+Run @("t", "1", "q") { Start-MainMenu }
+Assert "T, 1 clears the DNS cache and goes back to the start page" { $Global:Calls -contains "Clear-DnsClientCache" -and $Global:Prompts[1] -like "*1-3 or Q*" -and $Global:Prompts.Count -eq 3 -and $Global:Prompts[2] -like "*M, P, T, R or Q*" }
+Run @("t", "1", "", "q") { function Clear-DnsClientCache { throw "Access denied" }; Start-MainMenu }
+Assert "An error when clearing the DNS cache waits for Enter" { $Global:LastPrompt -like "*M, P, T, R or Q*" }
+$Global:Calls.Clear()
+Run @("t", "q", "q") { Start-MainMenu }
+Assert "Q in the network tools goes back without doing anything" { -not ($Global:Calls | Where-Object { $_ -ne "Clear-Host" }) }
+# 2 = renew DHCP: only Trådlöst uses DHCP. Release, renew, the new address, a test ping to the new gateway, Enter
+$Global:Calls.Clear(); $Global:Prompts.Clear(); $Global:PingReplies = @{ "192.168.48.1" = @(2) }
+Set-Inputs @("2", "1", "", "", "")
+$ToolText = (Start-NetworkTools 6>&1 | Out-String)
+Assert "Renew DHCP: only adapters that use DHCP can be chosen" { $Global:Prompts[1] -like "*1-1 or Q*" -and $ToolText -match "(?m)^1 Trådlöst\s+192\.168\.48\.20" -and $ToolText -notmatch "(?m)^\d Kabel" }
+Assert "Renew DHCP: release first, then renew" { $Global:Calls.IndexOf("DHCP Release 11") -ge 0 -and $Global:Calls.IndexOf("DHCP Release 11") -lt $Global:Calls.IndexOf("DHCP Renew 11") }
+Assert "Renew DHCP: the new address is shown" { $ToolText -match "New address on 'Trådlöst \(Wi-Fi\)': 192\.168\.48\.99" -and $Global:Net["Wi-Fi"].Addresses[0].IP -eq "192.168.48.99" }
+Assert "Renew DHCP: test ping to the gateway, then Enter" { @($Global:Calls | Where-Object { $_ -eq "Ping 192.168.48.1" }).Count -eq 4 -and $Global:LastPrompt.Contains($UIText.PressEnter) -and $Global:InputQueue.Count -eq 0 }
+$Global:PingReplies = @{}
+$Global:DhcpRenewCode = 82; $Global:Calls.Clear(); $Global:Prompts.Clear()
+Set-Inputs @("2", "1", "")
+$ToolText = (Start-NetworkTools 6>&1 | Out-String)
+Assert "Renew DHCP: an error code is shown, no test ping" { $ToolText -match "error code 82" -and -not ($Global:Prompts | Where-Object { $_ -like "*(Y/N)*" }) -and $Global:InputQueue.Count -eq 0 }
+$Global:DhcpRenewCode = 0
+Set-Inputs @("2", "1", "")
+$ToolText = (& { function Invoke-DhcpLease { throw "RPC server unavailable" }; Start-NetworkTools } 6>&1 | Out-String)
+Assert "Renew DHCP: an exception is shown and waits for Enter" { $ToolText -match "An error occurred:\s+RPC server unavailable" -and $Global:InputQueue.Count -eq 0 }
+$Global:Calls.Clear()
+Run @("2", "q", "q") { Start-NetworkTools }
+Assert "Renew DHCP: Q goes back to the network tools" { -not ($Global:Calls | Where-Object { $_ -like "DHCP *" }) }
+$Global:ConfigData.NetworkAdapters = @($Kabel)
+Set-Inputs @("2", "q")
+$ToolText = (Start-NetworkTools 6>&1 | Out-String)
+Assert "Renew DHCP: no adapter with DHCP gives a message" { $ToolText -match "No enabled network adapter uses DHCP" -and $Global:InputQueue.Count -eq 0 }
+$Global:ConfigData.NetworkAdapters = @($Kabel, $WiFi)
+# The real Invoke-DhcpLease (with Get-CimInstance/Invoke-CimMethod mocked)
+$Global:Calls.Clear()
+Assert "Invoke-DhcpLease calls RenewDHCPLease for the interface index and returns the code" { (Invoke-RealDhcpLease 11 Renew) -eq 82 -and $Global:Calls -contains "Get-CimInstance Win32_NetworkAdapterConfiguration InterfaceIndex = 11" -and $Global:Calls -contains "Invoke-CimMethod RenewDHCPLease" }
+Assert "Invoke-DhcpLease throws when the adapter is not found" { try { Invoke-RealDhcpLease 99 Release; $false } catch { $true } }
+# 3 = DNS lookup
+$Global:DnsRecords = @{
+    "plc.local" = @([PSCustomObject]@{ Name = "plc.local"; Type = "A"; Section = "Answer"; IPAddress = "10.7.0.5" })
+    "www.example.com" = @(
+        [PSCustomObject]@{ Name = "www.example.com"; Type = "CNAME"; Section = "Answer"; NameHost = "edge.example.net" }
+        [PSCustomObject]@{ Name = "edge.example.net"; Type = "A"; Section = "Answer"; IPAddress = "93.184.216.34" }
+        [PSCustomObject]@{ Name = "example.net"; Type = "NS"; Section = "Authority"; NameHost = "ns.example.net" })
+    "10.7.0.5" = @([PSCustomObject]@{ Name = "5.0.7.10.in-addr.arpa"; Type = "PTR"; Section = "Answer"; NameHost = "plc.local" })
+    "empty.local" = @([PSCustomObject]@{ Name = "local"; Type = "SOA"; Section = "Authority"; NameHost = "" })
+}
+Set-Inputs @("t", "3", "plc.local", "", "q")
+$ToolText = (Start-MainMenu 6>&1 | Out-String)
+Assert "DNS lookup: the address is shown, Enter goes back to the start page" { $ToolText -match "A      plc\.local -> 10\.7\.0\.5" -and $Global:InputQueue.Count -eq 0 }
+Set-Inputs @("3", " www.example.com ", "", "3", "10.7.0.5", "", "3", "nothing.local", "", "3", "empty.local", "")
+$ToolText = (& { Start-NetworkTools; Start-NetworkTools; Start-NetworkTools; Start-NetworkTools } 6>&1 | Out-String)
+Assert "DNS lookup: CNAME and A, no records from other sections" { $ToolText -match "CNAME  www\.example\.com -> edge\.example\.net" -and $ToolText -match "A      edge\.example\.net -> 93\.184\.216\.34" -and $ToolText -notmatch "ns\.example\.net" }
+Assert "DNS lookup: an IP address gives its name (PTR)" { $ToolText -match "PTR    5\.0\.7\.10\.in-addr\.arpa -> plc\.local" }
+Assert "DNS lookup: an unknown name gives the error" { $ToolText -match "The lookup failed: nothing\.local : DNS name does not exist" }
+Assert "DNS lookup: no addresses gives a message" { $ToolText -match "No addresses found for empty\.local" -and $Global:InputQueue.Count -eq 0 }
+$Global:Calls.Clear()
+Run @("3", "q", "3", "<Enter>", "q") { Start-NetworkTools }
+Assert "DNS lookup: Q or only Enter goes back to the network tools" { -not ($Global:Calls | Where-Object { $_ -like "Resolve-DnsName*" }) }
+$Global:ConfigData.NetworkAdapters = @($Kabel)
 Write-Output "`n[Counts in singular/plural]"
 Assert "Format-Count favorites" { (Format-Count 1 "Favorite") -eq "1 favorite" -and (Format-Count 3 "Favorite") -eq "3 favorites" }
 Assert "Format-Count history" { (Format-Count 1 "History") -eq "1 entry" -and (Format-Count 3 "History") -eq "3 entries" -and (Format-Count 0 "History") -eq "0 entries" }
