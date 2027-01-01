@@ -17,6 +17,7 @@
     ColumnFavorite          = 'Favorite'
     ColumnAdapter           = 'Network adapter'
     ColumnOption            = 'Option'
+    ColumnPing              = 'Ping address'
 
     # Input and menus
     PressEnter              = 'Press [Enter] to continue'
@@ -42,6 +43,8 @@
     MainTitle               = 'IP configuration menu'
     ChooseAdapter           = 'Choose network adapter to configure'
     ManageOption            = 'Manage network adapters, favorites and IP history'
+    PingOption              = 'Test ping (changes nothing)'
+    ToolsOption             = 'Network tools (DNS cache, DHCP, DNS lookup)'
     NoAdaptersAdded         = 'No network adapters added. Choose M to add one.'
     RefreshOption           = 'Refresh the current IP'
 
@@ -62,6 +65,20 @@
     HistoryEntryName        = 'History {0}'
     IPInUse                 = "The IP address {0} is already used by the adapter '{1}'."
     UseAnyway               = "Do you want to use it on '{0}' anyway?"
+    # Disable, enable and restart an adapter (D/E in the favorite list)
+    DisableAdapterOption    = 'Disable the adapter'
+    RestartAdapterOption    = 'Restart the adapter (disable and enable)'
+    EnableAdapterOption     = 'Enable the adapter'
+    AdapterIsDisabled       = "The adapter '{0}' is disabled."
+    AdapterNotFound         = "The adapter '{0}' was not found on the computer."
+    Disabling               = 'Disabling {0}...'
+    Enabling                = 'Enabling {0}...'
+    Restarting              = 'Restarting {0}...'
+    AdapterDisabled         = "The adapter '{0}' was disabled."
+    AdapterEnabled          = "The adapter '{0}' was enabled."
+    AdapterRestarted        = "The adapter '{0}' was restarted."
+    AdapterLinkWait         = 'It may take a few seconds before the adapter has a connection and an address.'
+    AdapterPowerError       = 'An error occurred:'
 
     # Applying a configuration
     Applying                = 'Applying: {0} on {1}...'
@@ -81,6 +98,38 @@
     SettingDhcp             = 'Setting DHCP'
     DhcpSet                 = "Network adapter '{0}' now uses DHCP (automatic IP)."
 
+    # Test ping (after a change, or P on the start page)
+    TestPingQuestion        = 'Do you want to run a test ping?'
+    PingTitle               = 'Test ping'
+    ChoosePingAdapter       = 'Choose network adapter to test'
+    PingManualOption        = 'Enter an address to ping'
+    PingFavoriteOption      = 'Choose from favorites'
+    EnterPingAddress        = 'Enter the address to ping'
+    Pinging                 = 'Pinging {0}...'
+    PingReply               = 'Reply from {0}: {1} ms'
+    PingNoReply             = 'No reply'
+    PingResultOk            = 'Ping OK: {0} of {1} replies.'
+    PingResultFailed        = 'No reply from {0}.'
+
+    # Network tools (T on the start page)
+    ToolsTitle              = 'Network tools'
+    ChooseTool              = 'Choose tool'
+    ToolClearDns            = 'Clear the DNS cache'
+    ToolRenewDhcp           = 'Renew the DHCP address'
+    ToolDnsLookup           = 'DNS lookup'
+    ToolError               = 'An error occurred:'
+    DnsCacheCleared         = 'The DNS cache was cleared.'
+    ChooseDhcpAdapter       = 'Choose network adapter to renew'
+    NoDhcpAdapters          = 'No enabled network adapter uses DHCP.'
+    ReleasingDhcp           = 'Releasing the DHCP address on {0}...'
+    RenewingDhcp            = 'Requesting a new DHCP address on {0} (this may take a while)...'
+    DhcpRenewed             = "New address on '{0}': {1}"
+    DhcpRenewFailed         = "No DHCP address could be obtained on '{0}' (error code {1})."
+    EnterLookupName         = 'Enter a name or IP address to look up'
+    LookingUp               = 'Looking up {0}...'
+    LookupFailed            = 'The lookup failed: {0}'
+    LookupNoRecords         = 'No addresses found for {0}.'
+
     # Static IP input
     EnterIPAddress          = 'Enter IP address'
     EnterSubnetMask         = 'Enter subnet mask'
@@ -89,6 +138,7 @@
     GatewayInvalid          = 'The gateway must be in the same subnet as the IP address and must not be the same address.'
 
     # Favorites
+    EnterFavoritePingAddress = 'Enter an address for the test ping, otherwise the gateway is suggested'
     EnterFavoriteName       = 'Enter a name for the favorite (e.g. Office static)'
     FavoriteNameTaken       = "A favorite named '{0}' already exists."
     ChooseGroup             = 'Choose group for the favorite'
@@ -119,6 +169,7 @@
     AddAdapterTitle         = 'Add network adapter'
     AddAdapterBody          = 'Choose which network adapters to show in the list on the start page.'
     ChooseNewAdapter        = 'Choose a network adapter to add'
+    AddAllAdapters          = 'Add all (the adapter name as alias)'
     ReadingIP               = 'Reading IP addresses...'
     EnterAlias              = "Enter an alias for '{0}'."
     AllAdaptersAdded        = 'All network adapters on the system have already been added.'
